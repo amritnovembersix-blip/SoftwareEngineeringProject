@@ -174,50 +174,32 @@ def test_a_shared_student_shows_each_teacher_only_their_own_class(world):
         db.execute("DELETE FROM enrollment WHERE classroom_id = %s AND student_id = %s", (OTHER_CLASS, s))
 
 
-@pytest.mark.parametrize(
-    "endpoint, result_key",
-    [
-        ("concepts", "concepts"),
-        ("concept-history", None),
-    ],
-)
-def test_shared_student_explicit_other_classroom_is_hidden(
-    world, endpoint, result_key
-):
-    """A teacher must not see progress from another teacher's class."""
+@pytest.mark.parametrize("endpoint, result_key", [("concepts", "concepts"), ("concept-history", None)])
+def test_shared_student_explicit_other_classroom_is_hidden(world, endpoint, result_key):
+    """Asking for the demo class by name doesn't get around the scoping: the other teacher still
+    sees nothing from it, while the demo teacher sees the same request's data.
 
-    student_id = world["demo_student"]
-    demo_class = world["demo_class"]
-    other_teacher = world["tokens"]["other"]
+    The student and class come from the demo analysis, so the class has concept data; the demo
+    teacher's check proves an empty answer for the other teacher isn't empty by chance."""
+    t = world["tokens"]
+    picked = db.query("""SELECT cs.student_id, cs.classroom_id FROM concept_status_latest cs
+                         JOIN classroom c ON c.id = cs.classroom_id
+                         WHERE c.teacher_id = 'demo-teacher'
+                         ORDER BY cs.classroom_id, cs.student_id LIMIT 1""")
+    if not picked:
+        pytest.skip("needs the demo analysis (fill-demo)")
+    student_id, demo_class = picked[0]["student_id"], picked[0]["classroom_id"]
 
-    db.execute(
-        """
-        INSERT INTO enrollment (classroom_id, student_id, start_date)
-        VALUES (%s, %s, CURRENT_DATE)
-        """,
-        (OTHER_CLASS, student_id),
-    )
+    def rows(headers):
+        r = client.get(f"/students/{student_id}/{endpoint}", params={"classroom_id": demo_class},
+                       headers=headers)
+        assert r.status_code == 200
+        return r.json()[result_key] if result_key else r.json()
 
+    db.execute("INSERT INTO enrollment (classroom_id, student_id, start_date) VALUES (%s, %s, CURRENT_DATE)",
+               (OTHER_CLASS, student_id))
     try:
-        response = client.get(
-            f"/students/{student_id}/{endpoint}",
-            params={"classroom_id": demo_class},
-            headers=other_teacher,
-        )
-
-        assert response.status_code == 200
-
-        if result_key:
-            assert response.json()[result_key] == []
-        else:
-            assert response.json() == []
-
+        assert rows(t["demo"]), "the demo teacher should see data for this class (else the test proves nothing)"
+        assert rows(t["other"]) == []
     finally:
-        db.execute(
-            """
-            DELETE FROM enrollment
-            WHERE classroom_id = %s AND student_id = %s
-            """,
-            (OTHER_CLASS, student_id),
-        )
-
+        db.execute("DELETE FROM enrollment WHERE classroom_id = %s AND student_id = %s", (OTHER_CLASS, student_id))
