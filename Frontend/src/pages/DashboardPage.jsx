@@ -36,7 +36,7 @@ export default function DashboardPage() {
         <h1>{name ? `Welcome, ${name}` : "Welcome"}</h1>
         <p className="muted">
           {isAdmin
-            ? "Every class in the school. As an admin you can open any class or student."
+            ? "Every class in the school. As the principal you can open any class or student."
             : "What to reteach, and to whom, across your classes."}
         </p>
       </header>

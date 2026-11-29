@@ -147,7 +147,8 @@ export default function Layout({ children }) {
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
   const displayName = user?.name || user?.email || "Signed in";
-  const roleLabel = isAdmin ? "Admin" : "Teacher";
+  // The stored role stays "admin"; to teachers and principals it means the principal.
+  const roleLabel = isAdmin ? "Principal" : "Teacher";
 
   function logOut() {
     logout();
