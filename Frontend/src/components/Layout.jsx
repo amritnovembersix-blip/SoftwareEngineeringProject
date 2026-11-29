@@ -27,6 +27,7 @@ function saveSeen(ids) {
 /** Where a notification takes the teacher. */
 export function notificationTarget(n) {
   if (n.kind === "failed_reviews") return classPath(n.classroom_id, "students");
+  if (n.kind === "pending_pairs") return classPath(n.classroom_id, "pairs");
   return classPath(n.classroom_id);
 }
 
