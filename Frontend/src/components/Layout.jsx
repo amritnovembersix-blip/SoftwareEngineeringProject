@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../context/AuthContext.jsx";
+import { groupByCourse } from "./courseGroups.js";
 import { classPath } from "./ui.jsx";
 
 export { Status } from "./ui.jsx";
@@ -171,13 +172,18 @@ export default function Layout({ children }) {
 
           <div className="side-group">{isAdmin ? "All classes" : "My classes"}</div>
           {classes.length === 0 && <span className="side-empty">No classes yet</span>}
-          {classes.map((c) => (
-            <SideLink key={c.id} to={classPath(c.id)}>
-              {c.name}
-              {c.review_source === "demo" && (
-                <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
-              )}
-            </SideLink>
+          {groupByCourse(classes).map((g) => (
+            <div key={g.key} className="side-course" role="group" aria-label={g.label}>
+              <div className="side-course-name">{g.label}</div>
+              {g.classes.map((c) => (
+                <SideLink key={c.id} to={classPath(c.id)}>
+                  {c.name}
+                  {c.review_source === "demo" && (
+                    <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
+                  )}
+                </SideLink>
+              ))}
+            </div>
           ))}
 
           {classes.length >= 2 && (
