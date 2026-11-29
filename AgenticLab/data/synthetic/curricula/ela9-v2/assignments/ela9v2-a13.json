@@ -14,7 +14,8 @@
  "assigned_to": null,
  "targets": [
   "9-10.RI.2.B",
-  "9-10.RI.1.A"
+  "9-10.RI.1.A",
+  "9-10.RI.1.B"
  ],
  "notes": {},
  "items": [
@@ -32,6 +33,11 @@
    "id": "q3",
    "standard": "9-10.RI.2.B",
    "prompt": "Henry asks a series of questions, such as \"Shall we try argument?\" Why does he answer them himself, and what effect does this have on his audience?"
+  },
+  {
+   "id": "q4",
+   "standard": "9-10.RI.1.B",
+   "prompt": "Henry asks, \"Is it that insidious smile with which our petition has been lately received?\" and warns that it \"will prove a snare to your feet.\" What does \"insidious\" mean, and how does the rest of the passage help you know?"
   }
  ]
 }

@@ -154,18 +154,35 @@ reasoning = "high"
 # plus three checking steps (docs/superpowers/specs/2026-11-17-review-supervisor-design.md): a planner (per assignment:
 # which grade 3-5 writing and reading reviewers run), a critic (keeps or drops each growth area against its cited
 # evidence) and an arbiter (one problem, one standard). Each step can be switched off per run.
-# Reviewer fixes: per_standard.v5 (support levels defined, R6) and progression.v5 (a failed step names its lines, R1);
+# Reviewer fixes: per_standard.v6 and progression.v6 (v5: support levels defined, R6; a failed step names its lines, R1;
+# v6: each standard shows its concept and full text, and the kind of work, R2);
 # conditions.v3 (R5). R3 (one 3-5 language reviewer, lowest grade first) was tried and undone after it lost grade 5
 # language recall (docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md).
+# arbiter.v2 + arbiter_cross_grade (2026-11-28): one grade 3-5 problem filed at several grades is merged, highest
+# grade kept (docs/superpowers/specs/2026-11-28-one-finding-per-problem-design.md).
 [profiles.supervised]
 conditions = "conditions.v3"
+# Paragraphs and short answers are single drafts: never judged on Revise and Edit (phase 3, R2), nor on the grade 3-5
+# standards that need more than one paragraph (an introductory, supporting or concluding paragraph, a multi-paragraph
+# text; 2026-11-23). A key is a concept ("W.1.C", "3-5:W.1.C") or one code ("5.W.2.A.g"). The answer key and the
+# writer read the visibility record (agentic/standards/reviewability-v2.csv); this list must exclude nothing the record
+# shows for that type, which a test checks (2026-11-27).
+exclude_by_type.paragraph = ["6+:W.3.A", "3-5:W.1.C", "3.W.1.B.a", "4.W.1.B.a", "5.W.1.B.a", "4.W.2.A.a", "5.W.2.A.a",
+                             "4.W.2.A.g", "5.W.2.A.g", "4.W.2.B.a", "5.W.2.B.a", "4.W.2.B.b", "5.W.2.B.b", "4.W.2.B.g",
+                             "5.W.2.B.h"]
+exclude_by_type.short_answer = ["6+:W.3.A", "3-5:W.1.C", "3.W.1.B.a", "4.W.1.B.a", "5.W.1.B.a", "4.W.2.A.a",
+                                "5.W.2.A.a", "4.W.2.A.g", "5.W.2.A.g", "4.W.2.B.a", "5.W.2.B.a", "4.W.2.B.b",
+                                "5.W.2.B.b", "4.W.2.B.g", "5.W.2.B.h"]
+# reason_words: the most words a reviewer's reason may have (default 12, at most 20, the database's ceiling). A value
+# other than 12 needs per_standard.v7 / progression.v7 or later, which state it to the reviewer. Example:
+# reason_words = 15
 
 [[profiles.supervised.reviewers]]
 id = "3-language"
 grades = [3, 3]
 strands = ["L"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -173,7 +190,7 @@ id = "3-writing"
 grades = [3, 3]
 strands = ["W"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -181,7 +198,7 @@ id = "3-reading"
 grades = [3, 3]
 strands = ["R"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -189,7 +206,7 @@ id = "4-language"
 grades = [4, 4]
 strands = ["L"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -197,7 +214,7 @@ id = "4-writing"
 grades = [4, 4]
 strands = ["W"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -205,7 +222,7 @@ id = "4-reading"
 grades = [4, 4]
 strands = ["R"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -213,7 +230,7 @@ id = "5-language"
 grades = [5, 5]
 strands = ["L"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -221,7 +238,7 @@ id = "5-writing"
 grades = [5, 5]
 strands = ["W"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -229,7 +246,7 @@ id = "5-reading"
 grades = [5, 5]
 strands = ["R"]
 mode = "per_standard"
-prompt = "per_standard.v5"
+prompt = "per_standard.v6"
 reasoning = "low"
 
 [[profiles.supervised.reviewers]]
@@ -237,7 +254,7 @@ id = "6+-writing"
 grades = [6, "course"]
 strands = ["W"]
 mode = "search"
-prompt = "progression.v5"
+prompt = "progression.v6"
 reasoning = "high"
 
 [[profiles.supervised.reviewers]]
@@ -245,7 +262,7 @@ id = "6+-reading"
 grades = [6, "course"]
 strands = ["RL", "RI"]
 mode = "search"
-prompt = "progression.v5"
+prompt = "progression.v6"
 reasoning = "high"
 
 [profiles.supervised.supervisor]
@@ -254,9 +271,10 @@ critic = true
 arbiter = true
 planner_prompt = "planner.v1"
 critic_prompt = "critic.v1"
-arbiter_prompt = "arbiter.v1"
+arbiter_prompt = "arbiter.v2"
 planner_reasoning = "low"
 critic_reasoning = "high"
 arbiter_reasoning = "high"
 critic_max_items = 60
 arbiter_max_clusters = 15
+arbiter_cross_grade = true

@@ -278,7 +278,7 @@ def test_v2_reviewer_loads_the_step_prompts_only_when_on(monkeypatch):
     s = Settings(fake_llm=True, review_pipeline="v2", bands_profile="supervised")
     on = ReviewOptions().resolve(s, {"root_cause_enabled": False})
     wiring.build_v2_reviewer(s, options=on)
-    assert {"planner.v1", "critic.v1", "arbiter.v1"} <= set(seen.pop("templates"))
+    assert {"planner.v1", "critic.v1", "arbiter.v2"} <= set(seen.pop("templates"))
     off = ReviewOptions(critic=False).resolve(s, {"root_cause_enabled": False})
     wiring.build_v2_reviewer(s, options=off)
-    assert "critic.v1" not in seen["templates"] and "arbiter.v1" in seen["templates"]
+    assert "critic.v1" not in seen["templates"] and "arbiter.v2" in seen["templates"]

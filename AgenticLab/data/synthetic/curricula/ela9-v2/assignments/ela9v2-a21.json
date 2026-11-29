@@ -14,7 +14,7 @@
  "assigned_to": null,
  "targets": [
   "9-10.RI.1.A",
-  "9-10.RI.3.A"
+  "9-10.RI.2.C"
  ],
  "notes": {},
  "items": [
@@ -30,8 +30,8 @@
   },
   {
    "id": "q3",
-   "standard": "9-10.RI.3.A",
-   "prompt": "Roosevelt delivered this speech aloud to Congress, and it was broadcast on the radio. How might hearing the repeated phrase \"everywhere in the world\" affect a listener differently than reading it on the page?"
+   "standard": "9-10.RI.2.C",
+   "prompt": "As he lists the freedoms, Roosevelt repeats the phrase \"everywhere in the world.\" What is the effect of repeating this phrase on the meaning and tone of the speech?"
   }
  ]
 }

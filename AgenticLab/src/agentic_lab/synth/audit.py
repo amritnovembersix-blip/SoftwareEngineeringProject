@@ -23,7 +23,7 @@ from agentic_lab.answer_key import FidelityRow, StudentKey, TrajectoryRow, answe
 from agentic_lab.synth.evidence import evidenced
 from agentic_lab.synth.families import load_families
 from agentic_lab.synth.generate_course import (
-    FidelityOut, _check_key, _submission_text, build_checker_prompt, fidelity_verdict, planned_checks)
+    FidelityOut, _check_key, _record, _submission_text, build_checker_prompt, fidelity_verdict, planned_checks)
 
 BANDS = {0: "on-track", 1: "Approaching", 2: "Developing", 3: "Beginning"}
 WRITTEN = ("paragraph", "short_answer", "essay")
@@ -85,6 +85,7 @@ class _Course:
     keys: dict[str, StudentKey]
     trajectory: dict[tuple[str, int], dict[str, int]]
     fidelity: dict[str, FidelityRow]
+    vis: dict = field(default_factory=dict)  # the visibility record, as generate_course read it
 
 
 def _course(courses: dict[str, "_Course"], data_dir: Path, version: str) -> "_Course":
@@ -106,13 +107,14 @@ def _load(data_dir: Path, version: str) -> _Course:
                    assignments={a.id: a for a in cd.assignments()},
                    keys={k.student_hash: k for k in read_rows(key_dir / "students.jsonl", StudentKey)},
                    trajectory=trajectory,
-                   fidelity={r.submission_id: r for r in read_rows(fid, FidelityRow)} if fid.exists() else {})
+                   fidelity={r.submission_id: r for r in read_rows(fid, FidelityRow)} if fid.exists() else {},
+                   vis=_record())
 
 
 def _plan_for(course: _Course, families, assignment: AssignmentFile, h: str):
     """(levels, ev, active families, quirks) exactly as generate_course planned this submission."""
     levels = course.trajectory.get((h, assignment.week), {})
-    ev = evidenced(assignment, course.strands[assignment.module], levels)
+    ev = evidenced(assignment, course.strands[assignment.module], levels, vis=course.vis)
     active, quirks = planned_checks(course.keys[h], ev, families)
     return levels, ev, active, quirks
 

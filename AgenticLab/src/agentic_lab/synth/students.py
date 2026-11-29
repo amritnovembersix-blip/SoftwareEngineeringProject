@@ -16,7 +16,8 @@ from pydantic import BaseModel, ConfigDict, model_validator
 from agentic.coursedata import (
     AssignmentFile, CourseFile, Curriculum, InterventionRow, course_path, curriculum_path, read_json)
 from agentic_lab.answer_key import FamilyEntry, StandardLevel, StudentKey, TrajectoryRow, answer_key_path
-from agentic_lab.standards_v2 import REVIEWABILITY_CSV, reviewable_codes
+from agentic.standards.visibility import load_visibility
+from agentic_lab.standards_v2 import REVIEWABILITY_CSV
 from agentic_lab.synth.families import SkillFamily, combine, family_levels, grade_key, load_families
 
 Arm = Literal["control", "intervention"]
@@ -176,13 +177,20 @@ def _jsonl(models) -> str:
     return "".join(m.model_dump_json() + "\n" for m in models)
 
 
+def quirk_codes(path: Path = REVIEWABILITY_CSV) -> set[str]:
+    """Codes a quirk may use: plantable, shown by both paragraphs and essays, and not limited to assignments that
+    call for them or to the course grade (the visibility record, 2026-11-27)."""
+    return {c for c, v in load_visibility(path).items()
+            if v.plant and v.shows("paragraph") and v.shows("essay") and not v.rules & {"assignment", "course_grade"}}
+
+
 def build_course(plan: CoursePlan, data_dir: Path, seed: int) -> None:
     """Write both twin course folders (course, roster, interventions, intervention assignments, answer key)."""
     data_dir = Path(data_dir)
     curriculum = read_json(curriculum_path(data_dir, plan.curriculum) / "curriculum.json", Curriculum)
     grade = curriculum.grade
     families = load_families(data_dir / "skill_families.json")
-    paired = build_students(plan, families, reviewable_codes(REVIEWABILITY_CSV), seed, grade)
+    paired = build_students(plan, families, quirk_codes(), seed, grade)
     for arm in ARMS:
         version = f"{plan.version}-{arm}"
         twin = f"{plan.version}-{ARMS[1 - ARMS.index(arm)]}"

@@ -16,6 +16,7 @@ from agentic.review.v2.supervisor import (
     ArbiterOut, ClusterCall, CriticOut, PlannerOut, Problem,
 )
 from agentic.llm.gemini import GeminiChatModel, GeminiEmbedder
+from agentic.llm.anthropic import AnthropicChatModel
 from agentic.llm.ratelimit import RateLimiter
 from agentic.lms.base import LMSClient
 from agentic.lms.coursedir_client import CourseDirLMSClient
@@ -165,6 +166,11 @@ def build_chat(s: Settings) -> ChatModel:
         _require(s, "llm_api_key", "llm_model")
         return GeminiChatModel(s.llm_model, s.llm_api_key, s.llm_rpm, reasoning=s.llm_reasoning, timeout_s=s.llm_timeout_s,
                                limiter=_shared_limiter("gemini", s.llm_model, s.llm_rpm, s.llm_tpm, s.llm_rpd))
+    if provider == "anthropic":
+        _require(s, "llm_api_key", "llm_model")
+        return AnthropicChatModel(s.llm_model, s.llm_api_key, s.llm_rpm, reasoning=s.llm_reasoning,
+                                  timeout_s=s.llm_timeout_s,
+                                  limiter=_shared_limiter("anthropic", s.llm_model, s.llm_rpm, s.llm_tpm, s.llm_rpd))
     raise ValueError(f"unknown LLM_PROVIDER {s.llm_provider!r}")
 
 

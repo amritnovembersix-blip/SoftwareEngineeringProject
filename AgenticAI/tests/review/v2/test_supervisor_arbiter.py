@@ -123,3 +123,72 @@ def test_cap_leaves_extra_clusters_unchanged():
     assert r.capped and len(r.changes) == 2
     assert _by(r.verdicts)["5.L.2.B.a"].verdict == "growth_area"  # the third cluster was never sent
     assert "5.L.2.B.a" not in chat.calls[0][2]
+
+
+# ---- cross-grade merging (2026-11-28 one-finding-per-problem design) ----
+
+def _arbiter_on(reply, verdicts):
+    return Arbiter(_chat(reply), TEMPLATE, 15, cross_grade=True).run(
+        list(verdicts), [], SEGMENTS, {v.standard_code: _ref(v.standard_code) for v in verdicts})
+
+
+def _one_problem(standard, absorbs):
+    return ArbiterOut(clusters=[ClusterCall(cluster=1, problems=[
+        Problem(standard=standard, absorbs=list(absorbs), reason="Same agreement errors.")])])
+
+
+def test_cross_grade_clusters_only_grade_3_5():
+    def on(*codes):
+        return clusters([_growth(c, [1]) for c in codes], cross_grade=True)
+    assert on("3.L.1.A.e", "4.L.1.A.e") == [["3.L.1.A.e", "4.L.1.A.e"]]
+    assert on("4.L.1.A.e", "4.L.1.A.i") == []  # same-grade siblings
+    assert on("8.RL.1.A", "9-10.RL.1.A") == []  # grade 6+ chain
+    assert on("5.W.3.A.a", "6.W.3.A.a") == []  # grade 3-5 with grade 6+
+    assert on("8.W.3.A.a", "9-10.W.3.A.a") == []
+    assert on("3.L.1.A.e", "4.L.1.A.e", "5.L.1.A.e") == [["3.L.1.A.e", "4.L.1.A.e", "5.L.1.A.e"]]
+
+
+def test_cross_grade_off_matches_today():
+    vs = [_growth("3.L.1.A.e", [1]), _growth("4.L.1.A.e", [1])]
+    assert clusters(vs) == [] and clusters(vs, cross_grade=False) == []
+
+
+def test_swap_makes_the_highest_grade_the_standard():
+    vs = [_growth("3.L.1.A.e", [1]), _growth("4.L.1.A.e", [1])]
+    r = _arbiter_on(_one_problem("3.L.1.A.e", ["4.L.1.A.e"]), vs)
+    assert _by(r.verdicts)["4.L.1.A.e"].verdict == "growth_area"
+    assert _by(r.verdicts)["3.L.1.A.e"].verdict == "not_evident"
+    assert [(c["standard"], c["into"]) for c in r.changes] == [("3.L.1.A.e", "4.L.1.A.e")]
+    assert not r.invalid
+
+
+def test_swap_on_one_line_keeps_other_absorptions():
+    vs = [_growth("3.L.1.A.e", [1]), _growth("4.L.1.A.e", [1]), _growth("3.L.1.B.b", [1])]
+    r = _arbiter_on(_one_problem("3.L.1.A.e", ["4.L.1.A.e", "3.L.1.B.b"]), vs)
+    assert {(c["standard"], c["into"]) for c in r.changes} == {("3.L.1.A.e", "4.L.1.A.e"),
+                                                                ("3.L.1.B.b", "4.L.1.A.e")}
+    assert _by(r.verdicts)["4.L.1.A.e"].verdict == "growth_area"
+
+
+def test_swap_with_three_grades_keeps_the_highest():
+    vs = [_growth("3.L.1.A.e", [1]), _growth("4.L.1.A.e", [1]), _growth("5.L.1.A.e", [1])]
+    r = _arbiter_on(_one_problem("4.L.1.A.e", ["3.L.1.A.e", "5.L.1.A.e"]), vs)
+    assert {(c["standard"], c["into"]) for c in r.changes} == {("3.L.1.A.e", "5.L.1.A.e"),
+                                                                ("4.L.1.A.e", "5.L.1.A.e")}
+    assert [v.standard_code for v in r.verdicts if v.verdict == "growth_area"] == ["5.L.1.A.e"]
+
+
+def test_separate_problems_at_two_grades_are_left_alone():
+    vs = [_growth("3.L.1.A.e", [1]), _growth("4.L.1.A.e", [1])]
+    reply = ArbiterOut(clusters=[ClusterCall(cluster=1, problems=[
+        Problem(standard="3.L.1.A.e", reason="One."), Problem(standard="4.L.1.A.e", reason="Two.")])])
+    r = _arbiter_on(reply, vs)
+    assert r.verdicts == vs and r.changes == [] and not r.invalid
+
+
+def test_swap_is_off_when_the_setting_is_off():
+    """Cross-grade codes never share a cluster when off; a same-line pick across grades in a reply can't happen."""
+    vs = [_growth("3.L.1.A.e", [1]), _growth("4.L.1.A.e", [1])]
+    chat = _chat(_one_problem("3.L.1.A.e", ["4.L.1.A.e"]))
+    r = _run(chat, vs)
+    assert chat.calls == [] and r.verdicts == vs

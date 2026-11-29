@@ -3,9 +3,9 @@
  "module": "rl",
  "week": 2,
  "kind": "regular",
- "type": "paragraph",
- "title": "The Most Dangerous Game: how suspense is built",
- "prompt": "Write one paragraph explaining how Connell builds suspense in the opening of the story. Discuss at least two of his choices, such as the island's name, the conversation about the crew, or the order in which events happen, and quote the text for each one.",
+ "type": "essay",
+ "title": "The Most Dangerous Game: how Connell builds suspense",
+ "prompt": "Write a multi-paragraph essay explaining how Connell builds suspense in the opening of \"The Most Dangerous Game.\" In your introduction, state how the opening makes the reader uneasy. In the body, analyze at least three of his choices, such as the island's name, the conversation about the crew's nerves, the darkness around the yacht, or the order in which events happen. Quote the text for each choice and explain what it makes the reader expect. End with a conclusion about why the opening works.",
  "text_id": "most-dangerous-game",
  "due_offset": {
   "week": 2,
@@ -13,7 +13,9 @@
  },
  "assigned_to": null,
  "targets": [
-  "9-10.RL.2.A"
+  "9-10.RL.2.A",
+  "9-10.RL.1.A",
+  "9-10.W.2.A"
  ],
  "notes": {},
  "items": []

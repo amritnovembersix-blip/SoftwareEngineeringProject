@@ -235,7 +235,7 @@ def test_run_audit_rebuilds_the_generator_prompt_and_reports_no_text(data, tmp_p
 def test_checker_prompt_matches_what_generate_course_sent(tmp_path):
     """Run generate_course with a recording fake, then rebuild each submission's checker prompt with the audit."""
     import shutil
-    from agentic_lab.synth.generate_course import ParagraphOut, ShortAnswerOut, generate_course
+    from agentic_lab.synth.generate_course import EssayOut2, ParagraphOut, ShortAnswerOut, generate_course
     for v in VERSIONS:
         shutil.copytree(SYNTHETIC_DIR / "courses" / v, tmp_path / "courses" / v)
     shutil.copytree(SYNTHETIC_DIR / "curricula", tmp_path / "curricula")
@@ -252,6 +252,7 @@ def test_checker_prompt_matches_what_generate_course_sent(tmp_path):
 
     chat = FakeChatModel({
         ParagraphOut: lambda _s, _u: ParagraphOut(paragraphs=[f"Unique paragraph {next(counter)}."]),
+        EssayOut2: lambda _s, _u: EssayOut2(paragraphs=[f"Unique paragraph {next(counter)}." for _ in range(4)]),
         ShortAnswerOut: lambda _s, u: ShortAnswerOut(
             answers=[{"item_id": i, "text": f"Unique answer {next(counter)}."} for i in items(u)]),
         FidelityOut: check})
@@ -267,7 +268,7 @@ def test_checker_prompt_matches_what_generate_course_sent(tmp_path):
             continue  # a committed row from a student outside this run
         assert (system, user) in sent, c.submission_id
         matched += 1
-    assert matched == len(sent) == 2 * 3 * 4  # 2 arms x (a02, a03 short answer, a04) x 4 students
+    assert matched == len(sent) == 2 * 3 * 4  # 2 arms x (a02, a03 short answer, a04 essay) x 4 students
 
 
 def test_all_unusable_replies_are_counted_not_fatal(data):

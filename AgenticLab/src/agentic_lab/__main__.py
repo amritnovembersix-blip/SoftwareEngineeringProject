@@ -27,7 +27,7 @@ from agentic_lab.sim.trigger import TriggerError
 from agentic_lab.synth import audit
 from agentic_lab.synth import generate_course as course_gen
 from agentic_lab.synth.families import load_families
-from agentic_lab.synth.generate_course import generate_course
+from agentic_lab.synth.generate_course import generate_course, rebuild_key
 from agentic_lab.synth.generate_essays import check_targets, generate
 from agentic_lab.synth.students import build_course, load_plan, validate_codes
 from agentic_lab.wiring import build_chat, build_synth_chat
@@ -173,6 +173,28 @@ def _build_standards(args: argparse.Namespace) -> int:
     return 0
 
 
+def _build_visibility(args: argparse.Namespace) -> int:
+    """Apply a reviewed worksheet to the reviewability record, then rebuild the reviewable xlsx."""
+    import csv
+    path = standards_v2.REVIEWABILITY_CSV
+    try:
+        with Path(args.worksheet).open(encoding="utf-8-sig", newline="") as f:
+            worksheet = list(csv.DictReader(f))
+        rows, nowhere = standards_v2.apply_worksheet(standards_v2.read_reviewability(path), worksheet)
+        standards_v2.write_reviewability(path, rows)
+        written = standards_v2.build_reviewable_xlsx(standards_v2.SOURCE_XLSX, path, standards_v2.REVIEWABLE_XLSX)
+    except (ValueError, FileNotFoundError, KeyError) as err:
+        return _err(str(err))
+    dropped = sum(r.reason == standards_v2.DROPPED_REASON for r in rows)
+    print(f"{path.name}: {dropped} dropped, {sum(r.reviewable and not r.plant for r in rows)} not planted; "
+          f"{standards_v2.REVIEWABLE_XLSX.name}: {written} reviewable")
+    if nowhere:
+        print(f"reviewable but visible in no assignment type ({len(nowhere)}):")
+        for code in nowhere:
+            print(f"  {code}")
+    return 0
+
+
 def _build_course(args: argparse.Namespace) -> int:
     s = lab_settings()
     try:
@@ -199,6 +221,17 @@ def _detectability(detect: dict[int, tuple[int, int]]) -> str:
         hits, pairs = detect.get(level, (0, 0))
         parts.append(f"level {level} " + (f"{hits}/{pairs} ({hits / pairs:.0%})" if pairs else "n/a"))
     return ", ".join(parts)
+
+
+def _rebuild_key(args: argparse.Namespace) -> int:
+    s = lab_settings()
+    try:
+        for arm in ("control", "intervention"):
+            v = f"{args.version}-{arm}"
+            print(f"{v}: {rebuild_key(s.data_dir, v)} expected rows")
+    except (LookupError, ValueError, FileNotFoundError) as err:
+        return _err(str(err))
+    return 0
 
 
 def _generate_course(args: argparse.Namespace) -> int:
@@ -464,10 +497,16 @@ def main(argv: list[str] | None = None) -> int:
     bs = sub.add_parser("build-standards", help="draft the reviewability CSV and build the reviewable xlsx")
     bs.add_argument("--overwrite", action="store_true", help="redraft the CSV, discarding hand edits")
     bs.set_defaults(func=_build_standards)
+    bv = sub.add_parser("build-visibility", help="apply a reviewed worksheet to the reviewability record")
+    bv.add_argument("--worksheet", required=True, help="the reviewed CSV (docs/reviews/...-reviewed.csv)")
+    bv.set_defaults(func=_build_visibility)
     bc = sub.add_parser("build-course", help="write both twin course folders and answer keys from a plan")
     bc.add_argument("--plan", required=True)
     bc.add_argument("--seed", type=int, default=2027)
     bc.set_defaults(func=_build_course)
+    rk = sub.add_parser("rebuild-key", help="rewrite a course's expected labels from the plan (no model calls)")
+    rk.add_argument("--version", default="2.00", help="course version without the arm (both arms are rebuilt)")
+    rk.set_defaults(func=_rebuild_key)
     gc = sub.add_parser("generate-course", help="write a v2 course's submissions, expected labels and fidelity")
     gc.add_argument("--arm", choices=["control", "intervention", "both"], default="both")
     gc.add_argument("--version", default="2.00", help="course version without the arm (folder <version>-<arm>)")

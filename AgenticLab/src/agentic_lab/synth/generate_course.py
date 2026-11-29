@@ -21,9 +21,10 @@ from pydantic import BaseModel, Field, ValidationError
 from agentic.coursedata import AssignmentFile, CourseDir, ItemAnswer, SubmissionRow, due_at
 from agentic.dataset import read_rows
 from agentic.llm.base import ChatModel
+from agentic.standards.visibility import Visibility, load_visibility
 from agentic_lab.answer_key import (
     ExpectedRow, FidelityRow, StandardLevel, StudentKey, TrajectoryRow, answer_key_path)
-from agentic_lab.synth.evidence import choose_answers, concept_picks, evidenced, mc_fidelity
+from agentic_lab.synth.evidence import choose_answers, concept_picks, evidenced, key_codes, mc_fidelity
 from agentic_lab.synth.families import SkillFamily, grade_key, load_families
 
 ATTEMPTS = 3
@@ -152,7 +153,7 @@ def _weak(family: SkillFamily, levels: Mapping[str, int], grade: int) -> list[st
 
 
 def _family_behavior(family: SkillFamily, levels: Mapping[str, int], standards: Mapping[str, str],
-                     grade: int) -> list[str]:
+                     grade: int, mastery: frozenset[str] = frozenset()) -> list[str]:
     """The family as counted mistakes at the student's levels: the trouble area, secure grades, the grades
     with milder trouble, ONE count from the most severe band (`_BANDS`, as the checker scores), and two
     anchors framed as trouble, never as an instruction."""
@@ -172,7 +173,8 @@ def _family_behavior(family: SkillFamily, levels: Mapping[str, int], standards: 
                next((c for c in weak if grade_key(c) >= 9), None)]
     for code in anchors:
         if code and standards.get(code):
-            out.append(f"You have trouble with (grade {_grade_label(code)}): {standards[code].rstrip('.')}.")
+            plain = " Make these mistakes plain, not borderline." if code in mastery else ""
+            out.append(f"You have trouble with (grade {_grade_label(code)}): {standards[code].rstrip('.')}.{plain}")
     return out
 
 
@@ -213,8 +215,10 @@ def split_text(raw: str, fallback_title: str) -> tuple[str, str]:
 
 def build_writer_prompt(student_levels: Mapping[str, int], families: Mapping[str, SkillFamily],
                         quirks: list[str], assignment: AssignmentFile, texts: list[tuple[str, str]],
-                        standards: Mapping[str, str], grade: int) -> tuple[str, str]:
+                        standards: Mapping[str, str], grade: int,
+                        mastery: frozenset[str] = frozenset()) -> tuple[str, str]:
     """`student_levels` are what this submission evidences; `families` and `quirks` are the active ones.
+    `mastery` holds the record's `mastery` codes: a grade 3-5 anchor among them asks for plain mistakes.
     `texts` are (title, excerpt) pairs: the assignment's `text_id` first, then each of `extra_text_ids`."""
     system = (f"You are a grade {grade} student completing an assignment for English class. "
               "Write the way a student at that grade really writes.")
@@ -227,7 +231,7 @@ def build_writer_prompt(student_levels: Mapping[str, int], families: Mapping[str
         lines = []
         for name, fam in families.items():
             lines.append(f"- {name.replace('_', ' ')}:")
-            lines += [f"  {x}" for x in _family_behavior(fam, student_levels, standards, grade)]
+            lines += [f"  {x}" for x in _family_behavior(fam, student_levels, standards, grade, mastery)]
             if name in _SLIP_EXAMPLES:
                 lines.append(f'  Example of this kind of mistake (illustration only): "{_SLIP_EXAMPLES[name]}" '
                              "Do not reuse its words; make your own mistakes that fit your writing.")
@@ -362,12 +366,12 @@ def fidelity_verdict(check: FidelityOut, expected: list[str],
 
 def _write_one(chat: ChatModel, assignment: AssignmentFile, student: StudentKey, levels: dict[str, int],
                ev: dict[str, int], families: Mapping[str, SkillFamily], texts: list[tuple[str, str]],
-               standards: Mapping[str, str], grade: int, sub_id: str):
+               standards: Mapping[str, str], grade: int, sub_id: str, mastery: frozenset[str] = frozenset()):
     """Up to ATTEMPTS writer + checker rounds. Returns (body, fidelity row or None when it passed);
     body is None when no writer reply was usable (the caller writes nothing for it)."""
     active, quirks = planned_checks(student, ev, families)
     expected = list(active) + quirks
-    writer = build_writer_prompt(ev, active, quirks, assignment, texts, standards, grade)
+    writer = build_writer_prompt(ev, active, quirks, assignment, texts, standards, grade, mastery)
     body = failure = None
     for _ in range(ATTEMPTS):
         try:
@@ -411,6 +415,48 @@ class _Plan:
     tasks: list[_Task | str]  # a str is a submission id already in the file (skipped)
 
 
+def _expected_text(assignment: AssignmentFile, strand: str, rows: list[SubmissionRow],
+                   trajectory: Mapping[tuple[str, int], dict[str, int]],
+                   vis: Mapping[str, Visibility]) -> str:
+    """`expected/<file id>.jsonl` for these submission rows: what the key plants (`key_codes`)."""
+    out = []
+    for r in rows:
+        exact = key_codes(assignment, strand, trajectory.get((r.student_hash, assignment.week), {}), vis=vis)
+        out.append(ExpectedRow(student_hash=r.student_hash, submission_id=r.submission_id,
+                               weaknesses=[StandardLevel(standard=c, level=lv) for c, lv in sorted(exact.items())]
+                               ).model_dump_json() + "\n")
+    return "".join(out)
+
+
+def _record() -> dict[str, Visibility]:
+    """The visibility record (reviewability-v2.csv): what each assignment type can show."""
+    from agentic_lab.standards_v2 import REVIEWABILITY_CSV
+    return load_visibility(REVIEWABILITY_CSV)
+
+
+def rebuild_key(data_dir: Path, version: str) -> int:
+    """Rewrite `answer_key/expected/` from the plan for every submission already written; nothing else changes
+    and no model is called. Returns the rows written."""
+    data_dir = Path(data_dir)
+    cd = CourseDir(data_dir, version)
+    curriculum = cd.curriculum()
+    vis = _record()
+    key_dir = answer_key_path(data_dir, version)
+    trajectory: dict[tuple[str, int], dict[str, int]] = {}
+    for t in read_rows(key_dir / "trajectory.jsonl", TrajectoryRow):
+        trajectory.setdefault((t.student_hash, t.week), {})[t.standard] = t.level
+    strands = {m.id: m.strand for m in curriculum.modules}
+    written = 0
+    for assignment in cd.assignments():
+        rows = cd.submissions(assignment.id)
+        if not rows:
+            continue
+        _replace(key_dir / "expected" / f"{assignment.id}.jsonl",
+                 _expected_text(assignment, strands[assignment.module], rows, trajectory, vis))
+        written += len(rows)
+    return written
+
+
 def generate_course(chat: ChatModel | None, data_dir: Path, version: str, seed: int,
                     through_week: int | None = None, students: int | None = None, overwrite: bool = False,
                     progress: Callable[[str], None] | None = None,
@@ -438,6 +484,8 @@ def generate_course(chat: ChatModel | None, data_dir: Path, version: str, seed: 
     cd = CourseDir(data_dir, version)
     course, curriculum = cd.course(), cd.curriculum()
     families = load_families(data_dir / "skill_families.json")
+    vis = _record()
+    mastery = frozenset(c for c, v in vis.items() if "mastery" in v.rules)
     key_dir = answer_key_path(data_dir, version)
     keys = {k.student_hash: k for k in read_rows(key_dir / "students.jsonl", StudentKey)}
     trajectory: dict[tuple[str, int], dict[str, int]] = {}
@@ -481,8 +529,8 @@ def generate_course(chat: ChatModel | None, data_dir: Path, version: str, seed: 
                 task.concepts = concept_picks(assignment, levels, answers)
             else:
                 task.future = pool.submit(_write_one, chat, assignment, keys[h], levels,
-                                          evidenced(assignment, strand, levels), families, texts, standards,
-                                          course.grade, sub_id)
+                                          evidenced(assignment, strand, levels, vis=vis), families, texts,
+                                          standards, course.grade, sub_id, mastery)
             tasks.append(task)
         return _Plan(assignment, strand, tasks)
 
@@ -552,11 +600,8 @@ def generate_course(chat: ChatModel | None, data_dir: Path, version: str, seed: 
             if failure:
                 fidelity[sub_id] = failure
         save_fidelity()
-        _replace(key_dir / "expected" / f"{assignment.id}.jsonl", "".join(
-            ExpectedRow(student_hash=r.student_hash, submission_id=r.submission_id,
-                        weaknesses=[StandardLevel(standard=c, level=lv) for c, lv in sorted(evidenced(
-                            assignment, p.strand, trajectory.get((r.student_hash, assignment.week), {})).items())]
-                        ).model_dump_json() + "\n" for r in rows))
+        _replace(key_dir / "expected" / f"{assignment.id}.jsonl",
+                 _expected_text(assignment, p.strand, rows, trajectory, vis))
 
     report = GenerateCourseReport()
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="generate-course") as pool:

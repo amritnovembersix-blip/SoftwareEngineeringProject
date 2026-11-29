@@ -3,7 +3,8 @@ supervised profile, each one structured call through the ChatModel Target, with 
 
 - Planner: per assignment, which grade 3-5 writing and reading reviewers run (never sees student work).
 - Critic: keeps or drops each growth area against its cited segments.
-- Arbiter: one problem, one standard, within clusters of growth areas that cite the same segments.
+- Arbiter: one problem, one standard, within clusters of growth areas that cite the same segments. With
+  `arbiter_cross_grade` on, one grade 3-5 problem filed at several grades may be merged, highest grade kept.
 
 Reasons are cut to 12 words and never copy student text; change records hold codes, segment numbers and reasons.
 """
@@ -257,23 +258,39 @@ def _grade_6_plus(code: str) -> bool:
     return g.split("-")[0].isdigit() and int(g.split("-")[0]) >= 6
 
 
-def _conflict(a: set[str], b: set[str]) -> bool:
-    """True when joining would put two codes on one concept line in one cluster: at two grades that is the
-    progression chain (root cause's job); at one grade they are sibling skills the key counts separately."""
-    lines = [concept_line(code) for code in a | b]
-    return len(lines) != len(set(lines))
+def _grade_num(code: str) -> int:
+    """The lowest grade of a code's grade prefix: `9-10.W.3.A.b` -> 9."""
+    return int(grade_of(code).split("-")[0])
 
 
-def clusters(verdicts: list[Verdict]) -> list[list[str]]:
-    """Growth areas that cite overlapping segments, joined greedily in code order, never putting two codes on one
-    concept line together. Only clusters of two or more, each sorted, in order of their first code."""
+def _grade_3_5(code: str) -> bool:
+    return 3 <= _grade_num(code) <= 5
+
+
+def _pair_conflicts(x: str, y: str, cross_grade: bool) -> bool:
+    """Two codes on one concept line conflict: at one grade they are sibling skills the key counts separately; at
+    two grades they are the progression chain (root cause's job). With `cross_grade`, two grade 3-5 codes at
+    different grades don't: they may be one problem filed twice (2026-11-28 one-finding-per-problem design)."""
+    if concept_line(x) != concept_line(y):
+        return False
+    return not (cross_grade and _grade_3_5(x) and _grade_3_5(y) and grade_of(x) != grade_of(y))
+
+
+def _conflict(a: set[str], b: set[str], cross_grade: bool = False) -> bool:
+    """True when joining `a` and `b` would put a conflicting pair (`_pair_conflicts`) in one cluster."""
+    return any(_pair_conflicts(x, y, cross_grade) for x in a for y in b)
+
+
+def clusters(verdicts: list[Verdict], cross_grade: bool = False) -> list[list[str]]:
+    """Growth areas that cite overlapping segments, joined greedily in code order, never putting a conflicting pair
+    (`_pair_conflicts`) together. Only clusters of two or more, each sorted, in order of their first code."""
     growth = sorted((v for v in verdicts if v.verdict == "growth_area" and v.segments), key=lambda v: v.standard_code)
     comp = {v.standard_code: {v.standard_code} for v in growth}
     segs = {v.standard_code: set(v.segments) for v in growth}
     for i, a in enumerate(growth):
         for b in growth[i + 1:]:
             ca, cb = comp[a.standard_code], comp[b.standard_code]
-            if ca is cb or not segs[a.standard_code] & segs[b.standard_code] or _conflict(ca, cb):
+            if ca is cb or not segs[a.standard_code] & segs[b.standard_code] or _conflict(ca, cb, cross_grade):
                 continue
             merged = ca | cb
             for code in merged:
@@ -306,14 +323,15 @@ class Arbiter:
     standard or absorbed into one; an absorbed growth area becomes not evident. A reply that breaks the rules
     twice changes nothing."""
 
-    def __init__(self, chat: ChatModel, template: str, max_clusters: int):
+    def __init__(self, chat: ChatModel, template: str, max_clusters: int, cross_grade: bool = False):
         self.chat = self._chat = chat
         self._template = Template(template)
         self._max = max_clusters
+        self._cross_grade = cross_grade
 
     def run(self, verdicts: list[Verdict], observations: list[Observation], segments: list[str],
             refs: dict[str, StandardRef]) -> StepResult:
-        found = clusters(verdicts)
+        found = clusters(verdicts, self._cross_grade)
         sent, capped = found[:self._max], len(found) > self._max
         if not sent:
             return StepResult(verdicts, observations, [], None, capped)
@@ -336,7 +354,7 @@ class Arbiter:
             replies = {c.cluster: c for c in out.clusters}
             still = []
             for n, members in enumerate(pending, 1):
-                got = _cluster_absorptions(replies.get(n), members)
+                got = _cluster_absorptions(replies.get(n), members, self._cross_grade)
                 if got is None:
                     still.append(members)
                 else:
@@ -351,12 +369,29 @@ class Arbiter:
         return StepResult(vs, obs, changes, usage if usage.calls else None, capped, invalid=bool(pending))
 
 
-def _cluster_absorptions(call: "ClusterCall | None", members: list[str]) -> dict[str, tuple[str, str]] | None:
+def _cluster_absorptions(call: "ClusterCall | None", members: list[str],
+                         cross_grade: bool = False) -> dict[str, tuple[str, str]] | None:
     """code -> (the standard it was absorbed into, reason) for one cluster, or None when its answer breaks a rule:
-    every member exactly once, only this cluster's codes, a reason on every problem."""
+    every member exactly once, only this cluster's codes, a reason on every problem. With `cross_grade`, a problem
+    whose grade 3-5 standard absorbs a higher grade on its own concept line takes that highest grade instead."""
     if call is None:
         return None
     named = [p.standard for p in call.problems] + [a for p in call.problems for a in p.absorbs]
     if sorted(named) != sorted(members) or any(not p.reason.strip() for p in call.problems):
         return None
-    return {a: (p.standard, short_reason(p.reason)) for p in call.problems for a in p.absorbs}
+    out: dict[str, tuple[str, str]] = {}
+    for p in call.problems:
+        standard = _highest_on_line(p.standard, p.absorbs) if cross_grade else p.standard
+        for code in [p.standard, *p.absorbs]:
+            if code != standard:
+                out[code] = (standard, short_reason(p.reason))
+    return out
+
+
+def _highest_on_line(standard: str, absorbs: list[str]) -> str:
+    """The highest-grade grade 3-5 code on `standard`'s concept line among it and its absorbs (the rule is the
+    design's: one problem keeps its highest grade); `standard` itself when it isn't grade 3-5."""
+    if not _grade_3_5(standard):
+        return standard
+    same = [c for c in [standard, *absorbs] if concept_line(c) == concept_line(standard) and _grade_3_5(c)]
+    return max(same, key=_grade_num)
