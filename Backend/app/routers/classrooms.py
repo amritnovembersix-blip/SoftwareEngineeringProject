@@ -19,7 +19,11 @@ _ACTIVE = "(e.end_date IS NULL OR e.end_date >= CURRENT_DATE)"
 def list_classrooms(user: CurrentUser = Depends(current_user)) -> list[dict]:
     """Every classroom, with how many students are enrolled and how many of them have at least one
     reviewed submission. (Counting submissions instead went over the class size once a class
-    had more than one assignment: 252 "reviewed" in a class of 18.) A teacher sees only their own."""
+    had more than one assignment: 252 "reviewed" in a class of 18.) A teacher sees only their own.
+
+    `review_source` says where the latest reviews came from, read from `submission.models`:
+    "demo" (filled in from the lab's answer key by fill-demo; no AI read the essays), "test_model"
+    (the agentic service's fake model, FAKE_LLM=1), "ai" (a real model), or null (nothing reviewed)."""
     where, params = classroom_filter(user)
     return db.query(f"""
         SELECT c.id, c.name, c.grade_level, c.subject,
@@ -30,7 +34,18 @@ def list_classrooms(user: CurrentUser = Depends(current_user)) -> list[dict]:
                    AND EXISTS (SELECT 1 FROM submission s
                                  JOIN assignment a ON a.id = s.assignment_id
                                 WHERE a.classroom_id = c.id AND s.student_id = e.student_id
-                                  AND s.review_status = 'succeeded')) AS reviewed_count
+                                  AND s.review_status = 'succeeded')) AS reviewed_count,
+               (SELECT CASE
+                         WHEN s.models ? 'answer-key-demo' THEN 'demo'
+                         WHEN EXISTS (SELECT 1 FROM jsonb_each_text(s.models) m WHERE m.value LIKE 'fake%%')
+                           THEN 'test_model'
+                         ELSE 'ai'
+                       END
+                  FROM submission s
+                  JOIN assignment a ON a.id = s.assignment_id
+                 WHERE a.classroom_id = c.id AND s.review_status = 'succeeded'
+                 ORDER BY s.reviewed_at DESC
+                 LIMIT 1) AS review_source
         FROM classroom c
         WHERE {where}
         ORDER BY c.name

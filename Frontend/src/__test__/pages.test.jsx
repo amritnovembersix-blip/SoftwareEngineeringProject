@@ -218,3 +218,30 @@ describe("FindingCard with a condition and a root cause", () => {
     expect(screen.getByText(/Same skill at grade 5/)).toBeInTheDocument();
   });
 });
+
+import HelpPage from "../pages/HelpPage.jsx";
+import { DataSourceBanner } from "../components/ui.jsx";
+
+describe("explaining the data to a newcomer", () => {
+  it("labels practice data and test-model results, and says nothing for real AI reviews", () => {
+    const { unmount } = inRouter(<DataSourceBanner source="demo" />);
+    expect(screen.getByText("Practice data.")).toBeInTheDocument();
+    expect(screen.getByText(/no AI read these essays/)).toBeInTheDocument();
+    unmount();
+    inRouter(<DataSourceBanner source="test_model" />);
+    expect(screen.getByText("Test model.")).toBeInTheDocument();
+    cleanup();
+    const { container } = inRouter(<DataSourceBanner source="ai" />);
+    expect(container.querySelector(".source-banner")).toBeNull();
+  });
+
+  it("has a help page that explains the dataset, the grade levels and every status", () => {
+    inRouter(<HelpPage />);
+    expect(screen.getByRole("heading", { name: "How SASS works" })).toBeInTheDocument();
+    expect(screen.getByText(/All students and essays are made up/)).toBeInTheDocument();
+    expect(screen.getByText(/Why does a grade 9 class show grade 3–8 skills\?/)).toBeInTheDocument();
+    for (const word of ["Needs attention", "Emerging", "Secure", "Not enough work yet"]) {
+      expect(screen.getByText(word)).toBeInTheDocument();
+    }
+  });
+});

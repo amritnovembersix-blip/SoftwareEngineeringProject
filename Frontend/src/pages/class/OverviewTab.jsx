@@ -1,6 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { EmptyState, PageGuide, SkillName, StatCard, Status, StudentLink, classPath, gradeOf } from "../../components/ui.jsx";
+import {
+  EmptyState,
+  PageGuide,
+  SkillName,
+  StatCard,
+  Status,
+  StudentLink,
+  WhyEarlierGrades,
+  classPath,
+  gradeOf,
+} from "../../components/ui.jsx";
 import { summarizeConcepts } from "./summarize.js";
 
 const TOP_GAPS = 5;
@@ -80,6 +90,7 @@ export default function OverviewTab({ ctx }) {
                   The skills the most students are struggling with: they needed support on 2 of their last 3 pieces of
                   work. The same skill can appear at several grade levels.
                 </p>
+                <WhyEarlierGrades />
                 {summary.gaps.length === 0 ? (
                   <p className="notice">No student needs attention on any skill right now.</p>
                 ) : (

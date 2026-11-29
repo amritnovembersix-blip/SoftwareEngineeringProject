@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { api } from "../api.js";
-import { Status, TabNav, classPath } from "../components/ui.jsx";
+import { DataSourceBanner, Status, TabNav, classPath } from "../components/ui.jsx";
 import StudentsPage from "./StudentsPage.jsx";
 import OverviewTab from "./class/OverviewTab.jsx";
 import SkillsGridTab from "./class/SkillsGridTab.jsx";
@@ -93,6 +93,8 @@ export default function ClassPage() {
                 {classroom.student_count} students · {classroom.reviewed_count} with essays reviewed by the AI
               </p>
             </header>
+
+            <DataSourceBanner source={classroom.review_source} />
 
             <TabNav
               label="Class views"

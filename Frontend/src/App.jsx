@@ -5,6 +5,7 @@ import LoginPage from "./pages/LoginPage.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import ClassPage from "./pages/ClassPage.jsx";
 import StudentPage from "./pages/StudentPage.jsx";
+import HelpPage from "./pages/HelpPage.jsx";
 import ComparePage from "./pages/ComparePage.jsx";
 
 function MainApp() {
@@ -18,6 +19,7 @@ function MainApp() {
         <Route path="/classrooms/:classroomId/students/:studentId/*" element={<StudentPage />} />
         <Route path="/classrooms/:classroomId/*" element={<ClassPage />} />
         <Route path="/compare" element={<ComparePage />} />
+        <Route path="/help" element={<HelpPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </Layout>

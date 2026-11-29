@@ -16,7 +16,7 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/auth/me` | Who is logged in | Login |
 | GET | `/dashboard` | Home page: a card per class, plus totals | Dashboard and notifications |
 | GET | `/notifications` | The bell: what needs attention now | Dashboard and notifications |
-| GET | `/classrooms` | The teacher's classes | (below) |
+| GET | `/classrooms` | The teacher's classes, each with `review_source`: where its latest reviews came from (`demo` = filled in by `fill-demo` from the answer key, `test_model` = the fake model, `ai` = a real model, `null` = nothing reviewed) | (below) |
 | GET | `/classrooms/{id}/students` | Students in a class, with their latest review | (below) |
 | POST | `/classrooms/{id}/reviews` | Start "Review class" | Review class progress |
 | GET | `/reviews/{run_id}` | Progress of a class review | Review class progress |

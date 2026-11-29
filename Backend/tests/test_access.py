@@ -172,3 +172,23 @@ def test_a_shared_student_shows_each_teacher_only_their_own_class(world):
         assert client.get(f"/students/{s}/findings", headers=t["admin"]).json()
     finally:
         db.execute("DELETE FROM enrollment WHERE classroom_id = %s AND student_id = %s", (OTHER_CLASS, s))
+
+
+def test_each_class_says_where_its_reviews_came_from(world):
+    """review_source: "demo" for fill-demo's answer-key rows, "test_model" for the fake model, "ai" for a
+    real model, null when nothing is reviewed; it matches the latest reviewed submission's models."""
+    rows = client.get("/classrooms", headers=world["tokens"]["admin"]).json()
+    assert all(c["review_source"] in ("demo", "test_model", "ai", None) for c in rows)
+    for c in rows:
+        latest = db.query("""SELECT s.models FROM submission s JOIN assignment a ON a.id = s.assignment_id
+                             WHERE a.classroom_id = %s AND s.review_status = 'succeeded'
+                             ORDER BY s.reviewed_at DESC LIMIT 1""", (c["id"],))
+        if not latest:
+            assert c["review_source"] is None
+            continue
+        models = latest[0]["models"] or {}
+        expected = ("demo" if "answer-key-demo" in models
+                    else "test_model" if any(str(v).startswith("fake") for v in models.values())
+                    else "ai")
+        assert c["review_source"] == expected, c["id"]
+    assert any(c["review_source"] == "demo" for c in rows)  # fill-demo's English 9 classes

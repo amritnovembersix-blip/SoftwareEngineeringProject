@@ -43,7 +43,8 @@ export default function DashboardPage() {
 
       <PageGuide>
         The AI reads your students' essays and finds the skills each student is struggling with. Start with a class
-        below: open it to see what to reteach and which students need help.
+        below: open it to see what to reteach and which students need help. New here?{" "}
+        <Link to="/help">Read how SASS works</Link> (2 minutes).
       </PageGuide>
 
       <Status loading={!data && !error} error={error}>

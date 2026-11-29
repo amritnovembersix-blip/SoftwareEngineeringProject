@@ -185,6 +185,48 @@ export function PageGuide({ children }) {
   );
 }
 
+/**
+ * Says plainly where a class's results came from, so nobody mistakes practice data for real AI
+ * reviews. `source` is the backend's classroom review_source: "demo", "test_model", "ai" or null.
+ */
+export function DataSourceBanner({ source }) {
+  if (source === "demo") {
+    return (
+      <div className="source-banner source-demo" role="note">
+        <strong>Practice data.</strong> These students and essays are made up for testing, and these results were
+        filled in from an answer key to show what the app looks like: no AI read these essays, so the AI's comments
+        are placeholders that start with "Demo data". To see real AI reviews, open <Link to="/classrooms/classroom_1.01/students">Classroom 1.01</Link>{" "}
+        and click <strong>Review class</strong>. <Link to="/help">How SASS works →</Link>
+      </div>
+    );
+  }
+  if (source === "test_model") {
+    return (
+      <div className="source-banner source-test" role="note">
+        <strong>Test model.</strong> These reviews came from the AI service's built-in test model, not a real AI, so
+        the comments are placeholders. Set up Gemini in <code>AgenticAI/.env</code> and review the class again for
+        real results. <Link to="/help">How SASS works →</Link>
+      </div>
+    );
+  }
+  return null;
+}
+
+/** "Why are there grade 3 skills in a grade 9 class?", answered where those skills show up. */
+export function WhyEarlierGrades() {
+  return (
+    <details className="why-grades">
+      <summary>Why are there grade 3–8 skills in a grade 9 class?</summary>
+      <p>
+        The AI checks each skill at the class's grade first. If the student isn't there yet, it checks the same
+        skill at the grade below, and keeps going down until it finds the level the student is at. So "Revise and
+        Edit, Grade 7 level" for a grade 9 student means they haven't reached grade 7 on that skill yet. Grades 3–5
+        are also checked one by one, because gaps there (like grammar) often cause problems higher up.
+      </p>
+    </details>
+  );
+}
+
 export function CodeTag({ children, title }) {
   return (
     <span className="code-tag" title={title}>

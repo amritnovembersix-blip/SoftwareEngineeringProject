@@ -6,6 +6,7 @@ import FindingCard, { sentenceCase } from "../components/FindingCard.jsx";
 import {
   ConceptStatus,
   ConfidenceBadge,
+  DataSourceBanner,
   EmptyState,
   LevelChip,
   PageGuide,
@@ -17,6 +18,7 @@ import {
   SupportChip,
   TabNav,
   TrendArrow,
+  WhyEarlierGrades,
   classPath,
   gradeOf,
   studentPath,
@@ -194,6 +196,7 @@ function SkillsTab({ studentId, classroomId, concepts }) {
       </div>
       <StatusLegend />
       <p className="small muted">Click a skill to see the level on each piece of work.</p>
+      <WhyEarlierGrades />
     </section>
   );
 }
@@ -480,6 +483,8 @@ export default function StudentPage() {
           </nav>
         )}
       </header>
+
+      <DataSourceBanner source={classroom?.review_source} />
 
       <Status loading={!concepts && !error} error={error}>
         {concepts && (

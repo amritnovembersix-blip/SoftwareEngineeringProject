@@ -165,12 +165,16 @@ export default function Layout({ children }) {
           <SideLink to="/" end>
             Home
           </SideLink>
+          <SideLink to="/help">How SASS works</SideLink>
 
           <div className="side-group">{isAdmin ? "All classes" : "My classes"}</div>
           {classes.length === 0 && <span className="side-empty">No classes yet</span>}
           {classes.map((c) => (
             <SideLink key={c.id} to={classPath(c.id)}>
               {c.name}
+              {c.review_source === "demo" && (
+                <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
+              )}
             </SideLink>
           ))}
 

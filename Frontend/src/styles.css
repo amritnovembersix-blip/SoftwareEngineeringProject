@@ -2213,3 +2213,97 @@ tr.row-flash {
   gap: 12px;
   background: var(--bg);
 }
+
+
+/* =========================================
+   DATA SOURCE BANNER, WHY EARLIER GRADES, HELP PAGE
+========================================= */
+
+.source-banner {
+  border-radius: 10px;
+  padding: 12px 16px;
+  font-size: 15px;
+  line-height: 1.5;
+  border: 1px solid;
+}
+
+.source-demo {
+  background: var(--warn-soft);
+  border-color: #f0d6a6;
+}
+
+.source-test {
+  background: var(--neutral-soft);
+  border-color: var(--line);
+}
+
+.why-grades {
+  font-size: 14px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+}
+
+.why-grades summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.why-grades p {
+  margin: 8px 0 0;
+  line-height: 1.55;
+}
+
+.side-badge {
+  margin-left: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .14);
+  color: #f3d9a8;
+  white-space: nowrap;
+}
+
+.help-page {
+  max-width: 860px;
+}
+
+.help-page h2 {
+  margin: 28px 0 8px;
+  font-size: 21px;
+}
+
+.help-page p,
+.help-page li {
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.help-page ol,
+.help-page ul {
+  padding-left: 22px;
+}
+
+.help-glossary {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+}
+
+.help-glossary th,
+.help-glossary td {
+  text-align: left;
+  vertical-align: top;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.help-glossary th {
+  width: 30%;
+  white-space: nowrap;
+}
