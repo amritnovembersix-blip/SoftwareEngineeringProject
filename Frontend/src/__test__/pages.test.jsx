@@ -176,3 +176,45 @@ describe("plain-English helpers", () => {
     );
   });
 });
+
+import { groupFindings } from "../pages/StudentPage.jsx";
+
+describe("findings grouped by skill", () => {
+  const f = (id, concept, code, support_level, condition) => ({ id, concept, standard_code: code, support_level, condition });
+
+  it("puts the most serious skill first and counts each problem", () => {
+    const groups = groupFindings([
+      f(1, "Grammar", "3.L.1.A.e", "approaching", "compound subject"),
+      f(2, "Grammar", "5.L.1.A.e", "approaching", "compound subject"),
+      f(3, "Revise and Edit", "8.W.3.A", "beginning", "unclear opening"),
+      f(4, "Grammar", "3.L.1.A.g", "developing", "intervening phrase"),
+    ]);
+    expect(groups.map((g) => [g.name, g.worst, g.grades, g.findings.length])).toEqual([
+      ["Revise and Edit", "beginning", ["8"], 1],
+      ["Grammar", "developing", ["3", "5"], 3],
+    ]);
+    expect(groups[1].problems).toEqual([
+      { text: "compound subject", count: 2 },
+      { text: "intervening phrase", count: 1 },
+    ]);
+  });
+});
+
+describe("FindingCard with a condition and a root cause", () => {
+  it("leads with the problem and says where it may come from", () => {
+    inRouter(
+      <FindingCard
+        finding={{
+          ...finding,
+          condition: "unclear opening",
+          root_causes: [{ standard_code: "5.L.1.A.e", concept: "Grammar", strand: "Language",
+                          condition: "intervening phrase", rationale: "Same skill at grade 5." }],
+        }}
+      />
+    );
+    expect(screen.getByRole("heading", { name: "Unclear opening" })).toBeInTheDocument();
+    expect(screen.getByText("Where it may come from")).toBeInTheDocument();
+    expect(screen.getByText("Grade 5 level")).toBeInTheDocument();
+    expect(screen.getByText(/Same skill at grade 5/)).toBeInTheDocument();
+  });
+});

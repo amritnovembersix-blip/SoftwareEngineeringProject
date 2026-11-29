@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api, formatDate, formatWeek, shortId } from "../api.js";
 import { Sparkline } from "../components/charts.jsx";
-import FindingCard from "../components/FindingCard.jsx";
+import FindingCard, { sentenceCase } from "../components/FindingCard.jsx";
 import {
   ConceptStatus,
   ConfidenceBadge,
@@ -14,6 +14,7 @@ import {
   StatCard,
   Status,
   StatusLegend,
+  SupportChip,
   TabNav,
   TrendArrow,
   classPath,
@@ -203,6 +204,80 @@ function FragmentRow({ children }) {
 
 // ---------- Findings tab: GET /students/{id}/findings (read-only) ----------
 
+const SUPPORT_RANK = { approaching: 1, developing: 2, beginning: 3 };
+const SUPPORT_KEY = ["", "approaching", "developing", "beginning"];
+
+/**
+ * Findings grouped by skill name, most serious first: [{ name, strand, grades, findings,
+ * worst ("beginning" | "developing" | "approaching" | null), problems: [{ text, count }] }].
+ * `problems` counts each finding's condition ("unclear opening" x3), most common first.
+ */
+export function groupFindings(findings) {
+  const groups = new Map();
+  for (const f of findings || []) {
+    const name = f.concept || f.standard_code;
+    if (!groups.has(name)) groups.set(name, { name, strand: f.strand, grades: [], findings: [], rank: 0, counts: new Map() });
+    const g = groups.get(name);
+    g.findings.push(f);
+    const grade = gradeOf(f.standard_code);
+    if (grade && !g.grades.includes(grade)) g.grades.push(grade);
+    g.rank = Math.max(g.rank, SUPPORT_RANK[f.support_level] || 0);
+    if (f.condition) g.counts.set(f.condition, (g.counts.get(f.condition) || 0) + 1);
+  }
+  const num = (x) => parseInt(x, 10) || 0;
+  return [...groups.values()]
+    .map(({ counts, rank, ...g }) => ({
+      ...g,
+      grades: g.grades.sort((a, b) => num(a) - num(b)),
+      worst: SUPPORT_KEY[rank] || null,
+      rank,
+      problems: [...counts.entries()]
+        .map(([text, count]) => ({ text, count }))
+        .sort((a, b) => b.count - a.count || a.text.localeCompare(b.text)),
+    }))
+    .sort((a, b) => b.rank - a.rank || b.findings.length - a.findings.length || a.name.localeCompare(b.name));
+}
+
+function FindingGroup({ group, open }) {
+  return (
+    <details className="card finding-group" open={open}>
+      <summary>
+        <span className="finding-group-title">
+          <span className="finding-group-caret" aria-hidden="true">▸</span>
+          <span className="skill-name">
+            <span className="skill-title">{group.name}</span>
+            {group.grades.length > 0 && (
+              <span className="skill-grade">
+                {group.grades.length === 1 ? "Grade" : "Grades"} {group.grades.join(", ")}
+              </span>
+            )}
+            {group.strand && <span className="skill-strand">{group.strand}</span>}
+          </span>
+          {group.worst && <SupportChip supportLevel={group.worst} />}
+        </span>
+        <span className="finding-group-count">
+          {group.findings.length} {group.findings.length === 1 ? "thing" : "things"} flagged
+        </span>
+        {group.problems.length > 0 && (
+          <span className="finding-group-problems">
+            {group.problems.slice(0, 5).map((p) => (
+              <span key={p.text} className="problem-chip">
+                {sentenceCase(p.text)}
+                {p.count > 1 && <strong> ×{p.count}</strong>}
+              </span>
+            ))}
+          </span>
+        )}
+      </summary>
+      <div className="finding-group-body">
+        {group.findings.map((f) => (
+          <FindingCard key={f.id} finding={f} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
 function FindingsTab({ findings }) {
   const assignments = useMemo(() => {
     const seen = new Map();
@@ -228,6 +303,8 @@ function FindingsTab({ findings }) {
 
   const inAssignment = findings.filter((f) => !assignment || assignment === "all" || f.assignment_id === assignment);
   const shown = inAssignment.filter((f) => !confidence || f.confidence_label === confidence);
+  const groups = groupFindings(shown);
+  const top = groupFindings(shown.map((f) => ({ ...f, concept: "all" })))[0]?.problems[0]; // across every skill
 
   return (
     <div className="stack">
@@ -257,12 +334,25 @@ function FindingsTab({ findings }) {
         </span>
       </div>
       <PageGuide>
-        Each card is one thing the AI noticed this student could improve in an essay, with the paragraph where it saw
-        it. These are AI suggestions, not grades: check them against the student's work before acting on them.
+        What the AI noticed this student could improve, grouped by skill, most serious first. Click a skill to see each
+        problem and the paragraph where the AI saw it. These are AI suggestions, not grades: check them against the
+        student's work before acting on them.
       </PageGuide>
       {shown.length === 0 && <p className="notice">No findings match these filters.</p>}
-      {shown.map((f) => (
-        <FindingCard key={f.id} finding={f} />
+      {groups.length > 0 && (
+        <p className="summary-sentence">
+          {shown.length} {shown.length === 1 ? "thing" : "things"} flagged in {groups.length}{" "}
+          {groups.length === 1 ? "skill" : "skills"}.
+          {top && (
+            <>
+              {" "}Most common problem: <strong>{sentenceCase(top.text)}</strong>
+              {top.count > 1 ? ` (${top.count} times)` : ""}.
+            </>
+          )}
+        </p>
+      )}
+      {groups.map((g, i) => (
+        <FindingGroup key={g.name} group={g} open={groups.length === 1 || (i === 0 && g.findings.length <= 5)} />
       ))}
     </div>
   );

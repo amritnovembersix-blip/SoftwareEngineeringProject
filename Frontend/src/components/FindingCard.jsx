@@ -10,13 +10,18 @@ const SKILL_STATE = { missing: "Skill not used", misapplied: "Skill used, but no
  * how sure the AI is (a word, never a percentage), and the paragraph-level evidence.
  * Answering findings (agree / disagree / dismiss) is left out of this release.
  */
-export default function FindingCard({ finding: f }) {
+/** "unclear opening" -> "Unclear opening" */
+export const sentenceCase = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
+
+export default function FindingCard({ finding: f, showSkill = true }) {
   const [showStandard, setShowStandard] = useState(false);
+  const roots = f.root_causes || [];
 
   return (
     <article className="card finding2">
+      {f.condition && <h4 className="finding-condition">{sentenceCase(f.condition)}</h4>}
       <div className="finding-top">
-        <SkillName code={f.standard_code} name={f.concept} strand={f.strand} />
+        {showSkill ? <SkillName code={f.standard_code} name={f.concept} strand={f.strand} /> : <span />}
         <span className="finding-badges">
           <SupportChip supportLevel={f.support_level} label={f.support_level_label} />
           <ConfidenceBadge label={f.confidence_label} />
@@ -24,6 +29,19 @@ export default function FindingCard({ finding: f }) {
       </div>
 
       <p className="finding-summary">{f.summary}</p>
+
+      {roots.length > 0 && (
+        <div className="root-cause">
+          <span className="small strong">Where it may come from</span>
+          {roots.map((r, i) => (
+            <p key={i} className="root-cause-row">
+              An earlier skill: <SkillName code={r.standard_code} name={r.concept} />
+              {r.condition && <> ({r.condition})</>}
+              {r.rationale && <span className="muted">: {r.rationale}</span>}
+            </p>
+          ))}
+        </div>
+      )}
 
       {(f.pattern || f.skill_state) && (
         <p className="tag-row">
