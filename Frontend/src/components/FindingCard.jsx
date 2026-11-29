@@ -13,6 +13,17 @@ const SKILL_STATE = { missing: "Skill not used", misapplied: "Skill used, but no
 /** "unclear opening" -> "Unclear opening" */
 export const sentenceCase = (text) => (text ? text.charAt(0).toUpperCase() + text.slice(1) : text);
 
+/** The whole standard: its stem plus the specific sub-expectation, e.g. "...apply standard English
+ * grammar to: use subject/verb agreement in sentences". */
+export const fullStandard = (description, detail) =>
+  [description, detail].filter(Boolean).map((t) => t.trim()).join(" ");
+
+/** The specific skill on one line, e.g. "Use subject/verb agreement in sentences". */
+export function StandardDetail({ detail }) {
+  if (!detail) return null;
+  return <p className="standard-detail">{sentenceCase(detail.trim())}</p>;
+}
+
 export default function FindingCard({ finding: f, showSkill = true }) {
   const [showStandard, setShowStandard] = useState(false);
   const roots = f.root_causes || [];
@@ -28,6 +39,7 @@ export default function FindingCard({ finding: f, showSkill = true }) {
         </span>
       </div>
 
+      <StandardDetail detail={f.standard_detail} />
       <p className="finding-summary">{f.summary}</p>
 
       {roots.length > 0 && (
@@ -72,7 +84,7 @@ export default function FindingCard({ finding: f, showSkill = true }) {
       </button>
       {showStandard && (
         <p className="standard">
-          <strong>{f.standard_code}:</strong> {f.standard_description}
+          <strong>Missouri standard {f.standard_code}:</strong> {fullStandard(f.standard_description, f.standard_detail)}
         </p>
       )}
     </article>

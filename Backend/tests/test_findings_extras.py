@@ -197,3 +197,18 @@ def test_findings_say_what_the_problem_is_and_where_it_comes_from(people):
         for root in f["root_causes"]:
             assert set(root) == {"standard_code", "concept", "strand", "condition", "rationale"}
             assert root["standard_code"] and root["rationale"]
+
+
+@needs_data
+@pytest.mark.real_auth
+def test_findings_and_strengths_carry_the_specific_standard(people):
+    """A standard like 3.L.1.A.e is a stem ('apply standard English grammar to:') plus a sub-expectation
+    ('use subject/verb agreement in sentences'); both come back, so the teacher sees the whole standard."""
+    detail = {r["code"]: r["detail"] for r in db.query(
+        "SELECT code, NULLIF(TRIM(sub_expectation), '') AS detail FROM standard")}
+    findings = client.get(f"/students/{FINDING[0]['student_id']}/findings", headers=people["demo"]).json()
+    strengths = client.get(f"/students/{STRONG[0]['student_id']}/strengths", headers=people["demo"]).json()
+    for row in findings + strengths:
+        assert row["standard_detail"] == detail[row["standard_code"]]
+    stems = [f for f in findings if f["standard_description"].rstrip().endswith(":")]
+    assert all(f["standard_detail"] for f in stems)  # a stem always comes with its specific part

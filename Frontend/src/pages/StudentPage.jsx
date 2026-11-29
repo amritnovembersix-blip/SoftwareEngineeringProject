@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api, formatDate, formatWeek, shortId } from "../api.js";
 import { Sparkline } from "../components/charts.jsx";
-import FindingCard, { sentenceCase } from "../components/FindingCard.jsx";
+import FindingCard, { StandardDetail, sentenceCase } from "../components/FindingCard.jsx";
 import {
   ConceptStatus,
   ConfidenceBadge,
@@ -387,6 +387,7 @@ function StrengthsTab({ strengths }) {
                   <SkillName code={s.standard_code} name={s.concept} strand={s.strand} />
                   <ConfidenceBadge label={s.confidence_label} />
                 </div>
+                <StandardDetail detail={s.standard_detail} />
                 {s.strength_note && <p>{s.strength_note}</p>}
               </li>
             ))}

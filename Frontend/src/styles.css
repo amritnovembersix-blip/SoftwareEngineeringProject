@@ -2307,3 +2307,16 @@ tr.row-flash {
   width: 30%;
   white-space: nowrap;
 }
+
+.standard-detail {
+  margin: 2px 0 6px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg);
+}
+
+.standard-detail::before {
+  content: "Skill: ";
+  color: var(--muted);
+  font-weight: 400;
+}

@@ -50,6 +50,9 @@ def student_findings(
     Pass ?assignment_id= to get one assignment, e.g. the one shown on the students page.
     The essay text is never stored, so it is never returned: only the AI's short reasons.
 
+    `standard_detail` is the standard's sub-expectation: the specific skill when `standard_description`
+    is a stem that ends in a colon (3.L.1.A.e: "...apply standard English grammar to:" + "use
+    subject/verb agreement in sentences"); null when the standard has none.
     `condition` names the specific problem in a few words (e.g. "unclear opening"); null when the
     reviewer gave none. `root_causes` lists the lower-grade findings the reviewer traced this one
     back to (finding_link), each with its standard, condition and the reviewer's short rationale.
@@ -69,6 +72,7 @@ def student_findings(
                st.strand      AS strand,
                st.concept     AS concept,
                st.description AS standard_description,
+               NULLIF(TRIM(st.sub_expectation), '') AS standard_detail,
                s.lms_submission_id AS submission_id,
                s.attempt,
                a.id           AS assignment_id,
@@ -140,6 +144,7 @@ def student_strengths(
     scope, scope_params = own_classrooms(user, "a.classroom_id")
     rows = db.query(f"""
         SELECT st.code AS standard_code, st.strand, st.concept, st.description AS standard_description,
+               NULLIF(TRIM(st.sub_expectation), '') AS standard_detail,
                v.strength_note, v.confidence,
                s.lms_submission_id AS submission_id, a.id AS assignment_id, a.title AS assignment_title,
                s.submitted_at

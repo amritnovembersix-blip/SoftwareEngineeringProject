@@ -70,6 +70,23 @@ export default function HelpPage() {
       </section>
 
       <section className="card">
+        <h2>Where the skills come from</h2>
+        <p>
+          Every skill is one of the <strong>Missouri Learning Standards for English Language Arts</strong> (adopted
+          in 2016), the official list of what students should be able to do at each grade. SASS uses the 432
+          standards for grades 3–12 that can be judged from an essay.
+        </p>
+        <p>
+          Each standard has a number such as <span className="mono">3.L.1.A.e</span>: grade{" "}
+          <strong>3</strong>, strand <strong>L</strong> (Language; W is Writing, R/RL/RI are Reading), big idea{" "}
+          <strong>1</strong>, skill <strong>A</strong> (Grammar), and part <strong>e</strong>. Many standards are
+          split into parts: 3.L.1.A says "apply standard English grammar to:", and part e is{" "}
+          <em>"use subject/verb agreement in sentences"</em>. SASS shows that specific part under the skill as{" "}
+          <strong>Skill: …</strong>, and the whole standard when you click <strong>What does this standard say?</strong>
+        </p>
+      </section>
+
+      <section className="card">
         <h2>Try it in four clicks</h2>
         <ol>
           <li>

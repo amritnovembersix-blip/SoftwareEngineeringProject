@@ -245,3 +245,24 @@ describe("explaining the data to a newcomer", () => {
     }
   });
 });
+
+describe("the whole standard on a finding", () => {
+  it("shows the specific skill and the full standard text, not just the stem", async () => {
+    const user = userEvent.setup();
+    inRouter(
+      <FindingCard
+        finding={{
+          ...finding,
+          standard_code: "3.L.1.A.e",
+          standard_description: "In speech and written form, apply standard English grammar to:",
+          standard_detail: "use subject/verb agreement in sentences",
+        }}
+      />
+    );
+    expect(screen.getByText("Use subject/verb agreement in sentences")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "What does this standard say?" }));
+    expect(
+      screen.getByText(/apply standard English grammar to: use subject\/verb agreement in sentences/)
+    ).toBeInTheDocument();
+  });
+});
