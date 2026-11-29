@@ -1402,7 +1402,8 @@
 
 @media (max-width: 900px) {
   .shell {
-    grid-template-columns:  repeat(3, 1fr);
+    /* the sidebar becomes a slide-in menu, so the page gets the full width */
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .side {

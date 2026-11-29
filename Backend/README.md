@@ -53,7 +53,9 @@ psql -h localhost -U sass -d sass -v ON_ERROR_STOP=1 -f Backend/migrations/001_a
 
 ```bash
 pip install -e "AgenticAI[dev]" -e "AgenticLab[dev]" -e "Backend[dev]"
-python -m agentic seed-demo --classroom 1.01   # the MVP class: 20 students, not reviewed yet
+# seed-demo reads the lab's synthetic classes; DATA_DIR is relative to AgenticAI/
+# (PowerShell: $env:DATA_DIR="../AgenticLab/data/synthetic"; python -m agentic seed-demo --classroom 1.01)
+DATA_DIR=../AgenticLab/data/synthetic python -m agentic seed-demo --classroom 1.01   # MVP class: 20 students, not reviewed yet
 python -m agentic_lab fill-demo                # English 9 Period 1 and 2: 18 students each,
                                                # 11 weeks of reviews and Justin's analysis
 ```
