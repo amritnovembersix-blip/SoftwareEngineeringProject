@@ -51,8 +51,8 @@ describe("FindingCard (read-only)", () => {
     expect(screen.getByText("Developing")).toBeInTheDocument();
     expect(screen.getByText("High confidence")).toBeInTheDocument();
     expect(screen.queryByText(/%/)).not.toBeInTheDocument();
-    expect(screen.getByText("Consistent")).toBeInTheDocument();
-    expect(screen.getByText("Skill misapplied")).toBeInTheDocument();
+    expect(screen.getByText("Happens throughout the essay")).toBeInTheDocument();
+    expect(screen.getByText("Skill used, but not correctly")).toBeInTheDocument();
     expect(screen.getByText("Combines most with a superlative.")).toBeInTheDocument();
   });
 
@@ -65,7 +65,7 @@ describe("FindingCard (read-only)", () => {
   it("shows the standard on request", async () => {
     const user = userEvent.setup();
     inRouter(<FindingCard finding={finding} />);
-    await user.click(screen.getByRole("button", { name: "Show standard 3.L.1.A.d" }));
+    await user.click(screen.getByRole("button", { name: "What does this standard say?" }));
     expect(screen.getByText("Apply standard English grammar")).toBeInTheDocument();
   });
 });
@@ -133,5 +133,46 @@ describe("notification links", () => {
     const { notificationTarget } = await import("../components/Layout.jsx");
     expect(notificationTarget({ kind: "failed_reviews", classroom_id: "c 1" })).toBe("/classrooms/c%201/students");
     expect(notificationTarget({ kind: "needs_attention", classroom_id: "c1" })).toBe("/classrooms/c1");
+  });
+});
+// ---------- plain-English helpers ----------
+import { studentSummary } from "../pages/StudentPage.jsx";
+import { SkillName, gradeOf } from "../components/ui.jsx";
+
+describe("plain-English helpers", () => {
+  it("reads the grade from a standard code", () => {
+    expect(gradeOf("9-10.W.3.A")).toBe("9–10");
+    expect(gradeOf("3.L.1.A.e")).toBe("3");
+    expect(gradeOf("W.3")).toBeNull();
+  });
+
+  it("shows a skill by name and grade level, with the code only in the tooltip", () => {
+    render(<SkillName code="8.W.3.A" name="Revise and Edit" strand="Writing" />);
+    expect(screen.getByText("Revise and Edit")).toBeInTheDocument();
+    expect(screen.getByText("Grade 8 level")).toBeInTheDocument();
+    expect(screen.queryByText("8.W.3.A")).not.toBeInTheDocument();
+    expect(screen.getByTitle("Standard 8.W.3.A")).toBeInTheDocument();
+  });
+
+  it("sums a student up in one sentence, naming a skill once across grade levels", () => {
+    const concepts = {
+      summary: { needs_attention: 3, emerging: 36, secure: 1 },
+      concepts: [
+        { concept_code: "6.W.3.A", concept_name: "Revise and Edit", status: "needs_attention" },
+        { concept_code: "9-10.W.3.A", concept_name: "Revise and Edit", status: "needs_attention" },
+        { concept_code: "9-10.RL.1.B", concept_name: "Word Meanings", status: "needs_attention" },
+        { concept_code: "9-10.W.2.A", concept_name: "Development", status: "emerging" },
+      ],
+    };
+    expect(studentSummary(concepts)).toBe(
+      "Needs help with Revise and Edit (grades 6 and 9–10) and Word Meanings (grade 9–10). " +
+        "Getting there on 36 skills; has 1 skill down."
+    );
+  });
+
+  it("says so when nothing needs help", () => {
+    expect(studentSummary({ summary: { emerging: 2 }, concepts: [] })).toBe(
+      "Isn't struggling with any skill right now. Getting there on 2 skills."
+    );
   });
 });

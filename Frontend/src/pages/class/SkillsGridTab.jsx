@@ -1,16 +1,22 @@
 import { useMemo, useState } from "react";
 import { Legend } from "../../components/charts.jsx";
-import { EmptyState, Segmented, Status, StudentLink } from "../../components/ui.jsx";
+import { EmptyState, LEVEL_HELP, PageGuide, Segmented, Status, StudentLink, gradeOf } from "../../components/ui.jsx";
 import { strandsOf, summarizeConcepts } from "./summarize.js";
 
 const MAX_COLUMNS = 24;
 const SHORT = ["M", "A", "D", "B"]; // Meets, Approaching, Developing, Beginning
 const LEGEND = {
-  meets: "Meets (M)",
-  approaching: "Approaching (A)",
-  developing: "Developing (D)",
-  beginning: "Beginning (B)",
-  too_little_evidence: "Too little evidence",
+  meets: "M = Meets: at grade level",
+  approaching: "A = Approaching: almost there",
+  developing: "D = Developing: needs support",
+  beginning: "B = Beginning: needs a lot of support",
+  too_little_evidence: "Blank = not enough work yet",
+};
+
+/** Column header text: "Revise and Edit · Gr 8". */
+const columnLabel = (c) => {
+  const g = gradeOf(c.concept_code);
+  return `${c.concept_name || c.concept_code}${g ? ` · Gr ${g}` : ""}`;
 };
 
 // Students (rows) x skills (columns); each cell is the student's current level on that skill.
@@ -59,11 +65,16 @@ export default function SkillsGridTab({ ctx }) {
       )}
       {summary && rows.length > 0 && (
         <section className="card">
+          <PageGuide>
+            Every student (rows) against every skill (columns). Each square is the student's latest level on that
+            skill. A <strong>thick border</strong> means they're struggling with it. Read across a row to see one
+            student; read down a column to see one skill across the class.
+          </PageGuide>
           <div className="toolbar">
             <label className="field-inline">
-              Strand
+              Area
               <select value={strand} onChange={(e) => setStrand(e.target.value)}>
-                <option value="all">All strands</option>
+                <option value="all">All areas</option>
                 {strandsOf(summary.concepts).map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -76,17 +87,17 @@ export default function SkillsGridTab({ ctx }) {
               value={onlyGaps ? "gaps" : "all"}
               onChange={(v) => setOnlyGaps(v === "gaps")}
               options={[
-                { value: "gaps", label: "Skills with gaps" },
+                { value: "gaps", label: "Only skills someone is struggling with" },
                 { value: "all", label: "Every skill" },
               ]}
             />
             <span className="small muted">
-              {rows.length} students · {columns.length} skills · sorted by most gaps
+              {rows.length} students · {columns.length} skills · students who need the most help first
             </span>
           </div>
 
           {columns.length === 0 ? (
-            <p className="notice">No skills match. Try "Every skill" or another strand.</p>
+            <p className="notice">No skills match. Try "Every skill" or another area.</p>
           ) : (
             <div className="grid-scroll">
               <table className="skill-grid">
@@ -94,25 +105,25 @@ export default function SkillsGridTab({ ctx }) {
                   <tr>
                     <th className="sticky-col">Student</th>
                     {shown.map((c) => (
-                      <th key={c.concept_code} className="rot" title={`${c.concept_code} ${c.concept_name || ""}`}>
-                        <span>{c.concept_code}</span>
+                      <th key={c.concept_code} className="rot" title={`${columnLabel(c)} (standard ${c.concept_code})`}>
+                        <span>{columnLabel(c)}</span>
                       </th>
                     ))}
-                    <th className="num">Gaps</th>
+                    <th className="num" title="How many skills this student is struggling with">Struggling with</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.id}>
                       <th className="sticky-col" scope="row">
-                        <StudentLink classroomId={classroomId} studentId={r.id} />
+                        <StudentLink classroomId={classroomId} studentId={r.id} bare />
                       </th>
                       {shown.map((c) => {
                         const cell = r.byCode[c.concept_code];
                         if (!cell || cell.status === "too_little_evidence") {
                           return (
-                            <td key={c.concept_code} className="cell lvl-bg-none" title="Too little evidence">
-                              <span className="visually-hidden">Too little evidence</span>
+                            <td key={c.concept_code} className="cell lvl-bg-none" title="Not enough work yet to tell">
+                              <span className="visually-hidden">Not enough work yet</span>
                             </td>
                           );
                         }
@@ -121,7 +132,9 @@ export default function SkillsGridTab({ ctx }) {
                           <td
                             key={c.concept_code}
                             className={`cell lvl-bg-${lvl} ${cell.status === "needs_attention" ? "cell-attn" : ""}`}
-                            title={`${c.concept_code}: ${cell.level_label} · ${cell.status_label} (${cell.basis})`}
+                            title={`${columnLabel(c)}: ${cell.level_label} (${LEVEL_HELP[lvl] || ""})${
+                              cell.status === "needs_attention" ? " · struggling" : ""
+                            }`}
                           >
                             {SHORT[lvl] ?? lvl}
                           </td>
@@ -133,7 +146,7 @@ export default function SkillsGridTab({ ctx }) {
                 </tbody>
                 <tfoot>
                   <tr>
-                    <th className="sticky-col small">Need attention</th>
+                    <th className="sticky-col small">Students struggling</th>
                     {shown.map((c) => (
                       <td key={c.concept_code} className="num small strong">
                         {c.counts.needs_attention || ""}
@@ -152,7 +165,7 @@ export default function SkillsGridTab({ ctx }) {
             </button>
           )}
           <Legend legend={LEGEND} />
-          <p className="small muted">A thick border means the student needs attention on that skill. Hover a cell for details.</p>
+          <p className="small muted">Hover over a square for details. Click a student to open their page.</p>
         </section>
       )}
     </Status>

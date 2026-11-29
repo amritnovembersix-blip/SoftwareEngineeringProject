@@ -1998,3 +1998,121 @@ tr.row-flash {
 
   
 }
+
+
+/* =========================================
+   PLAIN-ENGLISH HELPERS (SkillName, PageGuide, StatusLegend)
+========================================= */
+
+.skill-name {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.skill-title {
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.skill-grade {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--code-fg);
+  background: var(--code-bg);
+  padding: 1px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.skill-strand {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.skill-code {
+  font: 12px var(--mono);
+  color: var(--muted);
+}
+
+.skill-name.compact .skill-title {
+  font-weight: 500;
+  font-size: 13px;
+}
+
+.skill-name.compact .skill-grade {
+  font-size: 11px;
+  padding: 0 6px;
+}
+
+.skill-chip {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 3px 8px;
+  background: var(--surface);
+}
+
+.page-guide {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.page-guide-icon {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font: italic 700 13px var(--display);
+}
+
+.status-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.status-legend > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.status-legend dt,
+.status-legend dd {
+  margin: 0;
+}
+
+.status-legend dd {
+  color: var(--muted);
+}
+
+.student-link {
+  white-space: nowrap;
+}
+
+.student-link-word {
+  font-weight: 500;
+}
+
+.summary-sentence {
+  font-size: 17px;
+  line-height: 1.55;
+  margin: 0;
+}

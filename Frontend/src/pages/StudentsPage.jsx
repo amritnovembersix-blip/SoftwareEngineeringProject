@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, shortId } from "../api.js";
-import { Status, studentPath } from "../components/ui.jsx";
+import { PageGuide, Status, studentPath } from "../components/ui.jsx";
 
 export { studentPath };
 
@@ -162,13 +162,11 @@ export default function StudentsPage() {
   return (
     <Status loading={!students && !error} error={error}>
       <div className="row-between wrap section-gap">
-        <div>
-          <h2 className="section-title">{classroom && classroom.name}</h2>
-          <p className="muted">
-            Grade {classroom && classroom.grade_level} · {students && students.length} students ·{" "}
-            <span className="strong">{reviewed} reviewed</span>
-          </p>
-        </div>
+        <PageGuide>
+          Every student in the class and whether the AI has reviewed their latest essay ({reviewed} of{" "}
+          {students && students.length} so far). Click <strong>Review class</strong> to have the AI read the essays,
+          then click a student to see what it found.
+        </PageGuide>
         <button type="button" className="btn btn-primary" onClick={startReview} disabled={running}>
           {running ? (
             <>
@@ -208,7 +206,7 @@ export default function StudentsPage() {
                 className="btn btn-primary btn-sm"
                 onClick={() => navigate(studentPath(classroomId, firstReviewed.student_id))}
               >
-                See findings →
+                See what the AI found →
               </button>
             )}
             <button type="button" className="btn btn-sm" onClick={() => setShowBanner(false)}>
@@ -233,7 +231,7 @@ export default function StudentsPage() {
               <input
                 id="student-search"
                 type="search"
-                placeholder="Search by student ID"
+                placeholder="Find a student by ID, e.g. 19b1"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -262,15 +260,15 @@ export default function StudentsPage() {
                       Student{sortMark("student")}
                     </button>
                   </th>
-                  <th>Latest assignment</th>
+                  <th>Latest essay</th>
                   <th aria-sort={ariaSort("status")}>
                     <button type="button" className="th-btn" onClick={() => toggleSort("status")}>
-                      Review{sortMark("status")}
+                      AI review{sortMark("status")}
                     </button>
                   </th>
                   <th className="num" aria-sort={ariaSort("findings")}>
                     <button type="button" className="th-btn" onClick={() => toggleSort("findings")}>
-                      Findings{sortMark("findings")}
+                      Things flagged{sortMark("findings")}
                     </button>
                   </th>
                   <th />

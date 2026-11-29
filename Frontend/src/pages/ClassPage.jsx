@@ -42,6 +42,8 @@ export function useClassConcepts(classroomId, students) {
   return { byStudent, error };
 }
 
+const SUBJECT = { ela: "English Language Arts" };
+
 export default function ClassPage() {
   const { classroomId } = useParams();
   const [classroom, setClassroom] = useState(null);
@@ -87,18 +89,18 @@ export default function ClassPage() {
               <h1>{classroom.name}</h1>
               <p className="muted">
                 Grade {classroom.grade_level}
-                {classroom.subject ? ` · ${classroom.subject.toUpperCase()}` : ""} · {classroom.student_count} students ·{" "}
-                {classroom.reviewed_count} with reviewed work
+                {classroom.subject ? ` · ${SUBJECT[classroom.subject] || classroom.subject.toUpperCase()}` : ""} ·{" "}
+                {classroom.student_count} students · {classroom.reviewed_count} with essays reviewed by the AI
               </p>
             </header>
 
             <TabNav
               label="Class views"
               tabs={[
-                { to: base, label: "Summary", end: true },
-                { to: `${base}/students`, label: "Students & reviews" },
-                { to: `${base}/skills`, label: "Students × skills" },
-                { to: `${base}/term`, label: "Over the term" },
+                { to: base, label: "Overview", end: true },
+                { to: `${base}/students`, label: "Students" },
+                { to: `${base}/skills`, label: "Skill grid" },
+                { to: `${base}/term`, label: "Progress over time" },
               ]}
             />
 

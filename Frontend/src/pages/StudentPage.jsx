@@ -4,24 +4,55 @@ import { api, formatDate, formatWeek, shortId } from "../api.js";
 import { Sparkline } from "../components/charts.jsx";
 import FindingCard from "../components/FindingCard.jsx";
 import {
-  CodeTag,
   ConceptStatus,
   ConfidenceBadge,
   EmptyState,
   LevelChip,
+  PageGuide,
   Segmented,
+  SkillName,
   StatCard,
   Status,
+  StatusLegend,
   TabNav,
   TrendArrow,
   classPath,
+  gradeOf,
   studentPath,
 } from "../components/ui.jsx";
 
 const basisText = (basis) => {
   const m = /^(\d+)\/(\d+)$/.exec(basis || "");
-  return m ? `${m[1]} of ${m[2]}` : basis || "—";
+  return m ? `${m[1]} of last ${m[2]}` : basis || "—";
 };
+
+/**
+ * One plain sentence about the student, e.g. "Needs help with Revise and Edit (grades 6, 7, 8 and 9–10).
+ * Getting there on 36 skills; has 1 skill down." The same skill at several grade levels is named once.
+ */
+export function studentSummary(concepts) {
+  const list = concepts?.concepts || [];
+  const sum = concepts?.summary || {};
+  const byName = new Map();
+  for (const c of list.filter((c) => c.status === "needs_attention")) {
+    const name = c.concept_name || c.concept_code;
+    if (!byName.has(name)) byName.set(name, []);
+    const g = gradeOf(c.concept_code);
+    if (g) byName.get(name).push(g);
+  }
+  const join = (xs) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const help = [...byName.entries()].map(([name, grades]) =>
+    grades.length ? `${name} (${grades.length === 1 ? "grade" : "grades"} ${join(grades)})` : name
+  );
+  const first = help.length
+    ? `Needs help with ${join(help)}.`
+    : "Isn't struggling with any skill right now.";
+  const rest = [];
+  if (sum.emerging) rest.push(`getting there on ${plural(sum.emerging, "skill", "skills")}`);
+  if (sum.secure) rest.push(`has ${plural(sum.secure, "skill", "skills")} down`);
+  return rest.length ? `${first} ${rest.join("; ").replace(/^./, (ch) => ch.toUpperCase())}.` : first;
+}
 
 // ---------- Skills tab: GET /students/{id}/concepts + /concept-history ----------
 
@@ -64,17 +95,17 @@ function SkillsTab({ studentId, classroomId, concepts }) {
           value={status}
           onChange={setStatus}
           options={[
-            { value: "all", label: "All", count: list.length },
+            { value: "all", label: "All skills", count: list.length },
             { value: "needs_attention", label: "Needs attention", count: sum.needs_attention },
             { value: "emerging", label: "Emerging", count: sum.emerging },
             { value: "secure", label: "Secure", count: sum.secure },
-            { value: "too_little_evidence", label: "Too little evidence", count: sum.too_little_evidence },
+            { value: "too_little_evidence", label: "Not enough work yet", count: sum.too_little_evidence },
           ]}
         />
         <label className="field-inline">
-          Strand
+          Area
           <select value={strand} onChange={(e) => setStrand(e.target.value)}>
-            <option value="">All strands</option>
+            <option value="">All areas (reading, writing, language)</option>
             {strands.map((s) => (
               <option key={s} value={s}>
                 {s}
@@ -90,10 +121,10 @@ function SkillsTab({ studentId, classroomId, concepts }) {
             <tr>
               <th>Skill</th>
               <th>Status</th>
-              <th>Level now</th>
-              <th>Basis</th>
-              <th>Trend</th>
-              <th>Over the term</th>
+              <th title="The level on the most recent piece of work">Latest level</th>
+              <th title="On how many recent pieces of work the student needed support">Needed support on</th>
+              <th title="Is the student getting better, staying the same, or slipping?">Direction</th>
+              <th title="One dot per piece of work, oldest on the left">Each piece of work</th>
             </tr>
           </thead>
           <tbody>
@@ -104,10 +135,15 @@ function SkillsTab({ studentId, classroomId, concepts }) {
                 <FragmentRow key={c.concept_code}>
                   <tr className="row-link" onClick={() => setOpen(isOpen ? null : c.concept_code)}>
                     <td>
-                      <button type="button" className="btn-link-inline" aria-expanded={isOpen}>
-                        <CodeTag>{c.concept_code}</CodeTag>
+                      <button
+                        type="button"
+                        className="btn-link-inline"
+                        aria-expanded={isOpen}
+                        title="Show each piece of work for this skill"
+                      >
+                        {isOpen ? "▾" : "▸"}
                       </button>{" "}
-                      <span>{c.concept_name}</span> <span className="muted small">{c.strand}</span>
+                      <SkillName code={c.concept_code} name={c.concept_name} strand={c.strand} />
                     </td>
                     <td>
                       <ConceptStatus status={c.status} label={c.status_label} />
@@ -115,7 +151,7 @@ function SkillsTab({ studentId, classroomId, concepts }) {
                     <td>
                       <LevelChip level={c.current_level} label={c.level_label} />
                     </td>
-                    <td className="small nowrap" title="Growth area on this many of the recent pieces of work">
+                    <td className="small nowrap" title="Needed support (Developing or Beginning) on this many recent pieces of work">
                       {basisText(c.basis)}
                     </td>
                     <td>
@@ -155,10 +191,8 @@ function SkillsTab({ studentId, classroomId, concepts }) {
           </tbody>
         </table>
       </div>
-      <p className="small muted">
-        Needs attention = Developing or Beginning on at least 2 of the last 3 pieces of work. Click a skill to see each
-        piece of work.
-      </p>
+      <StatusLegend />
+      <p className="small muted">Click a skill to see the level on each piece of work.</p>
     </section>
   );
 }
@@ -189,7 +223,7 @@ function FindingsTab({ findings }) {
   }, [assignments, assignment]);
 
   if (!findings?.length) {
-    return <EmptyState title="No findings">No growth areas were found in this student's reviewed work.</EmptyState>;
+    return <EmptyState title="Nothing flagged">The AI didn't flag anything in this student's reviewed work.</EmptyState>;
   }
 
   const inAssignment = findings.filter((f) => !assignment || assignment === "all" || f.assignment_id === assignment);
@@ -210,7 +244,7 @@ function FindingsTab({ findings }) {
           </select>
         </label>
         <label className="field-inline">
-          Confidence
+          How sure the AI is
           <select value={confidence} onChange={(e) => setConfidence(e.target.value)}>
             <option value="">Any</option>
             <option value="High">High</option>
@@ -222,10 +256,10 @@ function FindingsTab({ findings }) {
           Showing {shown.length} of {inAssignment.length}
         </span>
       </div>
-      <p className="small muted">
-        What the AI reviewer flagged as growth areas. These are AI drafts: check them against the student's work before
-        acting on them.
-      </p>
+      <PageGuide>
+        Each card is one thing the AI noticed this student could improve in an essay, with the paragraph where it saw
+        it. These are AI suggestions, not grades: check them against the student's work before acting on them.
+      </PageGuide>
       {shown.length === 0 && <p className="notice">No findings match these filters.</p>}
       {shown.map((f) => (
         <FindingCard key={f.id} finding={f} />
@@ -238,7 +272,7 @@ function FindingsTab({ findings }) {
 
 function StrengthsTab({ strengths }) {
   if (!strengths?.length) {
-    return <EmptyState title="No notable strengths recorded yet">Strengths appear as the student's work is reviewed.</EmptyState>;
+    return <EmptyState title="No strengths recorded yet">Things the student does well appear here as their work is reviewed.</EmptyState>;
   }
   const byAssignment = new Map();
   for (const s of strengths) {
@@ -247,6 +281,7 @@ function StrengthsTab({ strengths }) {
   }
   return (
     <div className="stack">
+      <PageGuide>Things the AI noticed this student does well, grouped by essay.</PageGuide>
       {[...byAssignment.entries()].map(([id, a]) => (
         <section key={id} className="card">
           <h3 className="section-title">
@@ -256,10 +291,7 @@ function StrengthsTab({ strengths }) {
             {a.items.map((s) => (
               <li key={`${id}-${s.standard_code}`}>
                 <div className="row wrap">
-                  <CodeTag title={s.standard_description}>{s.standard_code}</CodeTag>
-                  <span className="small muted">
-                    {s.strand} · {s.concept}
-                  </span>
+                  <SkillName code={s.standard_code} name={s.concept} strand={s.strand} />
                   <ConfidenceBadge label={s.confidence_label} />
                 </div>
                 {s.strength_note && <p>{s.strength_note}</p>}
@@ -337,7 +369,7 @@ export default function StudentPage() {
       <header className="page-head row-between wrap">
         <div>
           <h1>
-            Student <span className="mono" title={studentId}>{shortId(studentId)}</span>
+            Student <span className="mono" title="Anonymous student ID: names are never stored">{shortId(studentId)}</span>
           </h1>
           <p className="muted small">
             {concepts?.as_of ? `Analysis as of ${formatDate(concepts.as_of)}` : ""}
@@ -362,19 +394,25 @@ export default function StudentPage() {
       <Status loading={!concepts && !error} error={error}>
         {concepts && (
           <>
-            <section className="stat-row" aria-label="Student summary">
-              <StatCard label="Needs attention" value={sum.needs_attention ?? 0} tone={sum.needs_attention ? "warn" : undefined} />
-              <StatCard label="Emerging" value={sum.emerging ?? 0} />
-              <StatCard label="Secure" value={sum.secure ?? 0} tone="ok" />
-              <StatCard label="Notable strengths" value={strengths?.length ?? 0} tone="ok" />
-              <StatCard label="Growth areas found" value={findings?.length ?? 0} tone="accent" />
+            <section className="card stack" aria-label="Student summary">
+              <p className="summary-sentence">{studentSummary(concepts)}</p>
+              <div className="stat-row">
+                <StatCard
+                  label="Needs attention"
+                  value={sum.needs_attention ?? 0}
+                  hint="skills they're struggling with"
+                  tone={sum.needs_attention ? "warn" : undefined}
+                />
+                <StatCard label="Emerging" value={sum.emerging ?? 0} hint="skills they're getting there on" />
+                <StatCard label="Secure" value={sum.secure ?? 0} hint="skills they have down" tone="ok" />
+              </div>
             </section>
 
             <TabNav
               label="Student views"
               tabs={[
                 { to: base, label: "Skills", end: true },
-                { to: `${base}/findings`, label: "Findings", count: findings?.length },
+                { to: `${base}/findings`, label: "What the AI flagged", count: findings?.length },
                 { to: `${base}/strengths`, label: "Strengths", count: strengths?.length },
               ]}
             />

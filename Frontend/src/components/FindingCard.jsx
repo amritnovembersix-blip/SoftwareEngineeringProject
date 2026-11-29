@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { CodeTag, ConfidenceBadge, SupportChip } from "./ui.jsx";
+import { ConfidenceBadge, SkillName, SupportChip } from "./ui.jsx";
 
-const PATTERN = { consistent: "Consistent", occasional: "Occasional" };
-const SKILL_STATE = { missing: "Skill missing", misapplied: "Skill misapplied" };
+// Plain words for the AI's pattern and skill-state tags.
+const PATTERN = { consistent: "Happens throughout the essay", occasional: "Happens now and then" };
+const SKILL_STATE = { missing: "Skill not used", misapplied: "Skill used, but not correctly" };
 
 /**
  * One growth area the AI found, read-only: the standard, how much support the student needs,
@@ -15,10 +16,7 @@ export default function FindingCard({ finding: f }) {
   return (
     <article className="card finding2">
       <div className="finding-top">
-        <CodeTag title={f.standard_description}>{f.standard_code}</CodeTag>
-        <span className="small muted">
-          {f.strand} · {f.concept}
-        </span>
+        <SkillName code={f.standard_code} name={f.concept} strand={f.strand} />
         <span className="finding-badges">
           <SupportChip supportLevel={f.support_level} label={f.support_level_label} />
           <ConfidenceBadge label={f.confidence_label} />
@@ -36,10 +34,10 @@ export default function FindingCard({ finding: f }) {
 
       {f.evidence?.length > 0 && (
         <div className="evidence">
-          <span className="small strong muted">Evidence</span>
+          <span className="small strong muted">Where in the essay</span>
           {f.evidence.map((e, i) => (
             <div key={i} className="evidence-row">
-              <span className="para-tag">¶ {e.paragraph}</span>
+              <span className="para-tag" title={`Paragraph ${e.paragraph}`}>Paragraph {e.paragraph}</span>
               <span>{e.reason}</span>
             </div>
           ))}
@@ -52,7 +50,7 @@ export default function FindingCard({ finding: f }) {
         aria-expanded={showStandard}
         onClick={() => setShowStandard((s) => !s)}
       >
-        {showStandard ? "Hide the standard" : `Show standard ${f.standard_code}`}
+        {showStandard ? "Hide what the standard says" : "What does this standard say?"}
       </button>
       {showStandard && (
         <p className="standard">

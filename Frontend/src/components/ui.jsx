@@ -57,12 +57,24 @@ export function EmptyState({ title, children }) {
 
 const LEVEL_FALLBACK = ["Meets", "Approaching", "Developing", "Beginning"];
 
+/** What each level means, in plain words (index = level 0-3). Shown as tooltips and in legends. */
+export const LEVEL_HELP = [
+  "Meets the standard at this grade level",
+  "Almost there: small slips",
+  "Needs support: the skill is only partly there",
+  "Needs a lot of support: the skill is mostly missing",
+];
+
 /** Level 0-3 (0 Meets ... 3 Beginning). */
 export function LevelChip({ level, label }) {
   if (level === null || level === undefined) {
     return <span className="lvl lvl-none">—</span>;
   }
-  return <span className={`lvl lvl-${level}`}>{label || LEVEL_FALLBACK[level] || level}</span>;
+  return (
+    <span className={`lvl lvl-${level}`} title={LEVEL_HELP[level]}>
+      {label || LEVEL_FALLBACK[level] || level}
+    </span>
+  );
 }
 
 const SUPPORT_TO_LEVEL = { approaching: 1, developing: 2, beginning: 3 };
@@ -75,13 +87,41 @@ export function SupportChip({ supportLevel, label }) {
 const STATUS_FALLBACK = {
   needs_attention: "Needs attention",
   emerging: "Emerging",
-  too_little_evidence: "Too little evidence",
+  too_little_evidence: "Not enough work yet",
   secure: "Secure",
+};
+
+/** What each skill status means, in plain words. Shown as tooltips and in the status legend. */
+export const STATUS_HELP = {
+  needs_attention: "Struggling: needed support (Developing or Beginning) on 2 of their last 3 pieces of work",
+  emerging: "Getting there: not struggling, but not consistently strong yet",
+  secure: "Has it: met the standard on their recent work and showed it as a strength",
+  too_little_evidence: "Not enough reviewed work yet to tell (fewer than 2 pieces)",
 };
 
 export function ConceptStatus({ status, label }) {
   if (!status) return <span className="muted">—</span>;
-  return <span className={`cstatus cstatus-${status}`}>{label || STATUS_FALLBACK[status] || status}</span>;
+  // "Too little evidence" reads as jargon; every screen says "Not enough work yet" instead.
+  const text = status === "too_little_evidence" ? STATUS_FALLBACK[status] : label || STATUS_FALLBACK[status] || status;
+  return (
+    <span className={`cstatus cstatus-${status}`} title={STATUS_HELP[status]}>
+      {text}
+    </span>
+  );
+}
+
+/** A one-line key to the four skill statuses. */
+export function StatusLegend() {
+  return (
+    <dl className="status-legend">
+      {["needs_attention", "emerging", "secure", "too_little_evidence"].map((st) => (
+        <div key={st}>
+          <dt><ConceptStatus status={st} /></dt>
+          <dd>{STATUS_HELP[st].split(":")[0]}</dd>
+        </div>
+      ))}
+    </dl>
+  );
 }
 
 /** Confidence is shown as a word (High / Medium / Low), never a percentage. */
@@ -95,10 +135,10 @@ export function ConfidenceBadge({ label }) {
 }
 
 const TREND = {
-  improving: { icon: "↗", text: "Improving" },
-  steady: { icon: "→", text: "Steady" },
-  declining: { icon: "↘", text: "Declining" },
-  unclear: { icon: "·", text: "Unclear" },
+  improving: { icon: "↗", text: "Getting better" },
+  steady: { icon: "→", text: "Same" },
+  declining: { icon: "↘", text: "Getting worse" },
+  unclear: { icon: "·", text: "Too early to tell" },
 };
 
 export function TrendArrow({ trend, showText = true }) {
@@ -109,6 +149,39 @@ export function TrendArrow({ trend, showText = true }) {
       <span aria-hidden="true">{t.icon}</span>
       {showText ? ` ${t.text}` : <span className="visually-hidden">{t.text}</span>}
     </span>
+  );
+}
+
+/** "9-10.W.3.A" -> "9–10"; null when the code doesn't start with a grade. */
+export function gradeOf(code) {
+  const g = String(code || "").split(".")[0];
+  return /^\d/.test(g) ? g.replace("-", "–") : null;
+}
+
+/**
+ * A skill as a teacher reads it: the name first, then the grade level in words. The standard
+ * code (e.g. 9-10.W.3.A) is kept in the tooltip; `showCode` also prints it, small and muted.
+ * `compact` is for tight spots (chips, grid headers): "Revise and Edit · Gr 8".
+ */
+export function SkillName({ code, name, strand, compact = false, showCode = false }) {
+  const g = gradeOf(code);
+  return (
+    <span className={`skill-name${compact ? " compact" : ""}`} title={code ? `Standard ${code}` : undefined}>
+      <span className="skill-title">{name || code}</span>
+      {g && <span className="skill-grade">{compact ? `Gr ${g}` : `Grade ${g} level`}</span>}
+      {!compact && strand && <span className="skill-strand">{strand}</span>}
+      {showCode && code && <span className="skill-code">{code}</span>}
+    </span>
+  );
+}
+
+/** One plain sentence under a page or tab title: what this screen shows and what to do with it. */
+export function PageGuide({ children }) {
+  return (
+    <p className="page-guide">
+      <span className="page-guide-icon" aria-hidden="true">i</span>
+      <span>{children}</span>
+    </p>
   );
 }
 
@@ -177,10 +250,16 @@ export const studentPath = (classroomId, studentId) =>
 export const classPath = (classroomId, tab = "") =>
   `/classrooms/${encodeURIComponent(classroomId)}${tab ? `/${tab}` : ""}`;
 
-export function StudentLink({ classroomId, studentId }) {
+/** Students are anonymous IDs (no names are stored). Shown as "Student 19b1d6b3". */
+export function StudentLink({ classroomId, studentId, bare = false }) {
   return (
-    <Link className="mono student-link" to={studentPath(classroomId, studentId)} title={studentId}>
-      {shortId(studentId)}
+    <Link
+      className="student-link"
+      to={studentPath(classroomId, studentId)}
+      title="Anonymous student ID (names are never stored). Click to open this student."
+    >
+      {!bare && <span className="student-link-word">Student </span>}
+      <span className="mono">{shortId(studentId)}</span>
     </Link>
   );
 }

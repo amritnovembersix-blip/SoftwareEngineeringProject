@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatWeek } from "../../api.js";
 import { WeeklyStackedBars } from "../../components/charts.jsx";
-import { CodeTag, EmptyState, Status } from "../../components/ui.jsx";
+import { EmptyState, PageGuide, SkillName, Status } from "../../components/ui.jsx";
 
 const MAX_ROWS = 30;
 
@@ -69,33 +69,40 @@ export default function TermTab({ ctx }) {
       )}
       {data && data.skills.length > 0 && (
         <div className="stack-lg">
+          <PageGuide>
+            Is the class getting better over time? The chart shows one skill week by week; the table below shows every
+            skill. Click a skill in the table to chart it.
+          </PageGuide>
           {current && (
             <section className="card" aria-labelledby="term-title">
               <h2 id="term-title" className="section-title">
-                <CodeTag>{current.concept_code}</CodeTag> {current.concept_name}{" "}
-                <span className="muted small">over the term</span>
+                <SkillName code={current.concept_code} name={current.concept_name} />{" "}
+                <span className="muted small">week by week</span>
               </h2>
-              <p className="small muted">How many students were at each level each week. Pick another skill in the table below.</p>
+              <p className="small muted">
+                Each bar is one week. The colours show how many students were at each level: blue is at grade level,
+                orange needs support. Less orange over time means the class is improving.
+              </p>
               <WeeklyStackedBars weeks={data.weeks} cells={current.cells} legend={data.legend} />
             </section>
           )}
 
           <section className="card" aria-labelledby="heat-title">
-            <h2 id="heat-title" className="section-title">Skills by week</h2>
+            <h2 id="heat-title" className="section-title">Every skill, week by week</h2>
             <div className="toolbar">
               <label className="search">
                 <span className="visually-hidden">Search skills</span>
                 <input
                   type="search"
-                  placeholder="Search by code or name"
+                  placeholder="Search for a skill, e.g. grammar"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </label>
               <label className="field-inline">
-                Strand
+                Area
                 <select value={strand} onChange={(e) => setStrand(e.target.value)}>
-                  <option value="">All strands</option>
+                  <option value="">All areas</option>
                   {strands.map((s) => (
                     <option key={s} value={s}>
                       {s}
@@ -103,7 +110,7 @@ export default function TermTab({ ctx }) {
                   ))}
                 </select>
               </label>
-              <span className="small muted">Each cell: students needing support that week (Developing or Beginning)</span>
+              <span className="small muted">Each number: how many students needed support on that skill that week</span>
             </div>
 
             <div className="grid-scroll">
@@ -132,9 +139,8 @@ export default function TermTab({ ctx }) {
                           aria-pressed={s.concept_code === selected}
                           onClick={() => setSelected(s.concept_code)}
                         >
-                          <CodeTag>{s.concept_code}</CodeTag>
-                        </button>{" "}
-                        <span className="small">{s.concept_name}</span>
+                          <SkillName code={s.concept_code} name={s.concept_name} compact />
+                        </button>
                       </th>
                       {s.cells.map((c, i) => (
                         <td
@@ -142,7 +148,7 @@ export default function TermTab({ ctx }) {
                           className={`heat-cell heat-${shade(c)}`}
                           title={
                             c
-                              ? `${formatWeek(data.weeks[i])}: ${c.needing_support} needing support, ${c.meets} meets, ${c.approaching} approaching, ${c.too_little_evidence} too little evidence`
+                              ? `Week of ${formatWeek(data.weeks[i])}: ${c.needing_support} needed support, ${c.meets} at grade level, ${c.approaching} almost there, ${c.too_little_evidence} not enough work yet`
                               : "No data"
                           }
                         >
@@ -160,8 +166,8 @@ export default function TermTab({ ctx }) {
               </button>
             )}
             <p className="small muted">
-              Darker cells mean a larger share of the students with evidence needed support. Skills needing the most
-              support in the latest week come first.
+              Darker orange means more of the class needed support that week. Skills with the most students needing
+              support right now are at the top.
             </p>
           </section>
         </div>
