@@ -23,6 +23,7 @@ import {
   gradeOf,
   studentPath,
 } from "../components/ui.jsx";
+import { conceptDescriptions } from "./standards.js";
 
 const basisText = (basis) => {
   const m = /^(\d+)\/(\d+)$/.exec(basis || "");
@@ -59,7 +60,7 @@ export function studentSummary(concepts) {
 
 // ---------- Skills tab: GET /students/{id}/concepts + /concept-history ----------
 
-function SkillsTab({ studentId, classroomId, concepts }) {
+function SkillsTab({ studentId, classroomId, concepts, descriptions = {} }) {
   const [history, setHistory] = useState(null);
   // Open on what needs attention first, when there is any (a student can have ~90 skills).
   const [status, setStatus] = useState(() => (concepts?.summary?.needs_attention ? "needs_attention" : "all"));
@@ -165,6 +166,11 @@ function SkillsTab({ studentId, classroomId, concepts }) {
                   {isOpen && (
                     <tr className="detail-row">
                       <td colSpan={6}>
+                        {descriptions[c.concept_code] && (
+                          <p className="small">
+                            <strong>Missouri standard {c.concept_code}:</strong> {descriptions[c.concept_code]}
+                          </p>
+                        )}
                         {p && p.length ? (
                           <ol className="points-list">
                             {p.map((pt) => (
@@ -522,7 +528,17 @@ export default function StudentPage() {
             />
 
             <Routes>
-              <Route index element={<SkillsTab studentId={studentId} classroomId={classroomId} concepts={concepts} />} />
+              <Route
+                index
+                element={
+                  <SkillsTab
+                    studentId={studentId}
+                    classroomId={classroomId}
+                    concepts={concepts}
+                    descriptions={conceptDescriptions(findings, strengths)}
+                  />
+                }
+              />
               <Route path="findings" element={<FindingsTab findings={findings} />} />
               <Route path="strengths" element={<StrengthsTab strengths={strengths} />} />
               <Route path="*" element={<Navigate to={base} replace />} />
