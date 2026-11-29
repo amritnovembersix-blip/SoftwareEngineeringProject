@@ -268,7 +268,7 @@ export default function StudentsPage() {
                   </th>
                   <th className="num" aria-sort={ariaSort("findings")}>
                     <button type="button" className="th-btn" onClick={() => toggleSort("findings")}>
-                      Things flagged{sortMark("findings")}
+                      Flagged on this essay{sortMark("findings")}
                     </button>
                   </th>
                   <th />
@@ -277,7 +277,7 @@ export default function StudentsPage() {
               <tbody>
                 {visible.map((s) => {
                   const canOpen = s.review_status === "succeeded";
-                  const to = studentPath(classroomId, s.student_id);
+                  const to = studentPath(classroomId, s.student_id, { assignmentId: s.assignment_id });
                   return (
                     <tr
                       key={s.student_id}

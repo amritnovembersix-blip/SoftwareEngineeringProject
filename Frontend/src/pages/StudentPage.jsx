@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api, formatDate, formatWeek, shortId } from "../api.js";
 import { Sparkline } from "../components/charts.jsx";
 import FindingCard, { StandardDetail, sentenceCase } from "../components/FindingCard.jsx";
@@ -293,12 +293,15 @@ function FindingsTab({ findings }) {
     return [...seen.values()]; // newest first (backend order)
   }, [findings]);
 
-  const [assignment, setAssignment] = useState("");
+  // The assignment lives in the URL (?assignment=) so the class list can link straight to it.
+  // Unknown or missing: the student's latest assignment.
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("assignment");
+  const assignment =
+    wanted === "all" || assignments.some((a) => a.id === wanted) ? wanted : assignments[0]?.id || "";
+  const setAssignment = (id) => setParams({ assignment: id }, { replace: true });
+  const current = assignments.find((a) => a.id === assignment);
   const [confidence, setConfidence] = useState("");
-
-  useEffect(() => {
-    if (!assignment && assignments.length) setAssignment(assignments[0].id);
-  }, [assignments, assignment]);
 
   if (!findings?.length) {
     return <EmptyState title="Nothing flagged">The AI didn't flag anything in this student's reviewed work.</EmptyState>;
@@ -314,7 +317,7 @@ function FindingsTab({ findings }) {
       <div className="toolbar card">
         <label className="field-inline">
           Assignment
-          <select value={assignment} onChange={(e) => setAssignment(e.target.value)}>
+          <select aria-label="Assignment" value={assignment} onChange={(e) => setAssignment(e.target.value)}>
             <option value="all">All assignments ({findings.length})</option>
             {assignments.map((a) => (
               <option key={a.id} value={a.id}>
@@ -336,6 +339,11 @@ function FindingsTab({ findings }) {
           Showing {shown.length} of {inAssignment.length}
         </span>
       </div>
+      {current && (
+        <h2 className="section-title">
+          {current.title} <span className="muted small">· submitted {formatDate(current.submitted_at)}</span>
+        </h2>
+      )}
       <PageGuide>
         What the AI noticed this student could improve, grouped by skill, most serious first. Click a skill to see each
         problem and the paragraph where the AI saw it. These are AI suggestions, not grades: check them against the
@@ -508,7 +516,7 @@ export default function StudentPage() {
               label="Student views"
               tabs={[
                 { to: base, label: "Skills", end: true },
-                { to: `${base}/findings`, label: "What the AI flagged", count: findings?.length },
+                { to: `${base}/findings`, label: "Flagged this term", count: findings?.length },
                 { to: `${base}/strengths`, label: "Strengths", count: strengths?.length },
               ]}
             />
