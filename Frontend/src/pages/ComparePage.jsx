@@ -4,16 +4,16 @@ import { PairedWeeklyBars } from "../components/charts.jsx";
 import { EmptyState, Status } from "../components/ui.jsx";
 
 const STATUS_ROWS = [
-  ["needs_attention", "Needs attention"],
-  ["emerging", "Emerging"],
-  ["secure", "Secure"],
-  ["too_little_evidence", "Too little evidence"],
+  ["needs_attention", "Needs attention (struggling)"],
+  ["emerging", "Emerging (getting there)"],
+  ["secure", "Secure (has it)"],
+  ["too_little_evidence", "Not enough work yet"],
 ];
 const TREND_ROWS = [
-  ["improving", "Improving"],
-  ["steady", "Steady"],
-  ["declining", "Declining"],
-  ["unclear", "Unclear"],
+  ["improving", "Getting better"],
+  ["steady", "Staying the same"],
+  ["declining", "Getting worse"],
+  ["unclear", "Too early to tell"],
 ];
 
 // GET /comparison?classrooms=a,b: two classes side by side (e.g. Period 1 vs Period 2).
@@ -71,7 +71,7 @@ export default function ComparePage() {
     <div className="page-wrap">
       <header className="page-head">
         <h1>Compare classes</h1>
-        <p className="muted">Same course, different periods or teachers. Counts of students and skill results, never scores.</p>
+        <p className="muted">Put two classes side by side, for example two periods of the same course.</p>
       </header>
 
       <Status loading={!classes && !error} error={!classes ? error : null}>
@@ -131,12 +131,12 @@ export default function ComparePage() {
                           <td className="num">{right.student_count}</td>
                         </tr>
                         <tr>
-                          <th scope="row">Students needing attention</th>
+                          <th scope="row">Students who need help</th>
                           <td className="num strong">{left.students_needing_attention}</td>
                           <td className="num strong">{right.students_needing_attention}</td>
                         </tr>
                         <tr className="group-row">
-                          <th colSpan={3}>Student-skill statuses</th>
+                          <th colSpan={3}>All skills of all students, by status</th>
                         </tr>
                         {STATUS_ROWS.map(([k, label]) => (
                           <tr key={k}>
@@ -146,7 +146,7 @@ export default function ComparePage() {
                           </tr>
                         ))}
                         <tr className="group-row">
-                          <th colSpan={3}>Student-skill trends</th>
+                          <th colSpan={3}>All skills of all students, by direction</th>
                         </tr>
                         {TREND_ROWS.map(([k, label]) => (
                           <tr key={k}>
@@ -161,11 +161,11 @@ export default function ComparePage() {
                 </section>
 
                 <section className="card">
-                  <h2 className="section-title">Student-skill results needing support, by week</h2>
+                  <h2 className="section-title">Needed support, week by week (fewer is better)</h2>
                   <PairedWeeklyBars weeks={weeks} series={series("needing_support")} valueLabel="Needing support" />
                 </section>
                 <section className="card">
-                  <h2 className="section-title">Student-skill results meeting the standard, by week</h2>
+                  <h2 className="section-title">At grade level, week by week (more is better)</h2>
                   <PairedWeeklyBars weeks={weeks} series={series("meets")} valueLabel="Meets" />
                 </section>
               </div>

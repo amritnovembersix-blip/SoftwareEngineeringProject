@@ -16,7 +16,7 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/auth/me` | Who is logged in | Login |
 | GET | `/dashboard` | Home page: a card per class, plus totals | Dashboard and notifications |
 | GET | `/notifications` | The bell: what needs attention now | Dashboard and notifications |
-| GET | `/classrooms` | The teacher's classes | (below) |
+| GET | `/classrooms` | The teacher's classes, each with `review_source`: where its latest reviews came from (`demo` = filled in by `fill-demo` from the answer key, `test_model` = the fake model, `ai` = a real model, `null` = nothing reviewed) | (below) |
 | GET | `/classrooms/{id}/students` | Students in a class, with their latest review | (below) |
 | POST | `/classrooms/{id}/reviews` | Start "Review class" | Review class progress |
 | GET | `/reviews/{run_id}` | Progress of a class review | Review class progress |
@@ -161,7 +161,7 @@ can remember the `id`s it has shown.
 
 | Endpoint | What it does |
 |---|---|
-| `GET /students/{id}/findings` | Each finding now also has `support_level` (+`support_level_label`: Approaching, Developing, Beginning), `confidence` (0–1) with `confidence_label` (High ≥ 0.8, Medium ≥ 0.7, Low), `pattern`, `skill_state`, `is_draft` (`true` until the teacher answers it), and `teacher_response` (the latest answer: `stance`, `stance_label`, `reason`, `responded_at`, or `null`) |
+| `GET /students/{id}/findings` | Each finding now also has `support_level` (+`support_level_label`: Approaching, Developing, Beginning), `confidence` (0–1) with `confidence_label` (High ≥ 0.8, Medium ≥ 0.7, Low), `pattern`, `skill_state`, `standard_detail` (the standard's specific sub-expectation, e.g. "use subject/verb agreement in sentences", when `standard_description` is only the stem; also on `/strengths`; or `null`), `condition` (the problem in a few words, e.g. "unclear opening", or `null`), `root_causes` (the lower-grade findings it was traced back to: `standard_code`, `concept`, `strand`, `condition`, `rationale`; `[]` when none), `is_draft` (`true` until the teacher answers it), and `teacher_response` (the latest answer: `stance`, `stance_label`, `reason`, `responded_at`, or `null`) |
 | `GET /students/{id}/strengths` | What the student did well: standards marked as a notable strength, with `strength_note` and assignment, newest first. Optional `?assignment_id=` |
 | `POST /findings/{id}/responses` | Body `{"stance": "agree" \| "disagree" \| "dismiss", "reason": "≤ 500 chars"}`. `reason` is **required** for disagree and dismiss, optional for agree. **201** with the saved answer. Only the class's teacher: **403** for another teacher or an admin, **404** unknown finding, **422** bad stance or a missing/blank reason |
 

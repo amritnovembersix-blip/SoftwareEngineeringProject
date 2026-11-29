@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
 import { api } from "../api.js";
-import { Status, TabNav, classPath } from "../components/ui.jsx";
+import { DataSourceBanner, Status, TabNav, classPath } from "../components/ui.jsx";
 import StudentsPage from "./StudentsPage.jsx";
 import OverviewTab from "./class/OverviewTab.jsx";
 import SkillsGridTab from "./class/SkillsGridTab.jsx";
@@ -41,6 +41,8 @@ export function useClassConcepts(classroomId, students) {
 
   return { byStudent, error };
 }
+
+const SUBJECT = { ela: "English Language Arts" };
 
 export default function ClassPage() {
   const { classroomId } = useParams();
@@ -87,18 +89,20 @@ export default function ClassPage() {
               <h1>{classroom.name}</h1>
               <p className="muted">
                 Grade {classroom.grade_level}
-                {classroom.subject ? ` · ${classroom.subject.toUpperCase()}` : ""} · {classroom.student_count} students ·{" "}
-                {classroom.reviewed_count} with reviewed work
+                {classroom.subject ? ` · ${SUBJECT[classroom.subject] || classroom.subject.toUpperCase()}` : ""} ·{" "}
+                {classroom.student_count} students · {classroom.reviewed_count} with essays reviewed by the AI
               </p>
             </header>
+
+            <DataSourceBanner source={classroom.review_source} />
 
             <TabNav
               label="Class views"
               tabs={[
-                { to: base, label: "Summary", end: true },
-                { to: `${base}/students`, label: "Students & reviews" },
-                { to: `${base}/skills`, label: "Students × skills" },
-                { to: `${base}/term`, label: "Over the term" },
+                { to: base, label: "Overview", end: true },
+                { to: `${base}/students`, label: "Students" },
+                { to: `${base}/skills`, label: "Skill grid" },
+                { to: `${base}/term`, label: "Progress over time" },
               ]}
             />
 

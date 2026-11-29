@@ -49,3 +49,20 @@ describe("class summary from each student's concepts", () => {
     expect(empty.gaps).toEqual([]);
   });
 });
+import { groupSkills } from "../pages/class/OverviewTab.jsx";
+
+describe("groupSkills", () => {
+  it("names a skill once across grade levels and reading types", () => {
+    const groups = groupSkills([
+      { concept_code: "8.RI.1.B", concept_name: "Word Meanings" },
+      { concept_code: "8.RL.1.B", concept_name: "Word Meanings" },
+      { concept_code: "9-10.W.3.A", concept_name: "Revise and Edit" },
+      { concept_code: "9-10.RL.1.B", concept_name: "Word Meanings" },
+      { concept_code: "6.W.3.A", concept_name: "Revise and Edit" },
+    ]);
+    expect(groups.map((g) => [g.name, g.grades])).toEqual([
+      ["Word Meanings", ["8", "9–10"]],
+      ["Revise and Edit", ["6", "9–10"]],
+    ]);
+  });
+});

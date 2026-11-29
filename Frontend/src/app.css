@@ -863,7 +863,7 @@
 }
 
 .skill-grid th.rot {
-  height: 110px;
+  height: 190px;
   vertical-align: bottom;
   width: 30px;
   min-width: 30px;
@@ -873,10 +873,13 @@
   display: inline-block;
   writing-mode: vertical-rl;
   transform: rotate(180deg);
-  font-family: var(--mono);
+  font-family: var(--body);
   font-size: 12px;
   font-weight: 600;
   padding-bottom: 4px;
+  max-height: 185px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cell {

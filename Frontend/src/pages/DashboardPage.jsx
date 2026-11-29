@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, formatDate, plural } from "../api.js";
 import { notificationTarget } from "../components/Layout.jsx";
-import { EmptyState, StatCard, Status, classPath } from "../components/ui.jsx";
+import { EmptyState, PageGuide, StatCard, Status, classPath } from "../components/ui.jsx";
 import { useAuth } from "../context/AuthContext.jsx";
 
 // Home: GET /dashboard (one card per class) and GET /notifications (what needs attention now).
@@ -41,6 +41,12 @@ export default function DashboardPage() {
         </p>
       </header>
 
+      <PageGuide>
+        The AI reads your students' essays and finds the skills each student is struggling with. Start with a class
+        below: open it to see what to reteach and which students need help. New here?{" "}
+        <Link to="/help">Read how SASS works</Link> (2 minutes).
+      </PageGuide>
+
       <Status loading={!data && !error} error={error}>
         {data && (
           <>
@@ -48,17 +54,22 @@ export default function DashboardPage() {
               <StatCard label="Classes" value={t.classrooms} />
               <StatCard label="Students" value={t.students} />
               <StatCard
-                label="Students needing attention"
+                label="Students who need help"
                 value={t.students_needing_attention}
-                hint="Developing or Beginning on 2 of their last 3 pieces of work"
+                hint="struggling with at least one skill on their recent work"
                 tone={t.students_needing_attention ? "warn" : undefined}
               />
-              <StatCard label="Failed reviews" value={t.failed_reviews} tone={t.failed_reviews ? "bad" : undefined} />
+              <StatCard
+                label="Essays the AI couldn't review"
+                value={t.failed_reviews}
+                hint={t.failed_reviews ? "open the class to retry" : "none, all good"}
+                tone={t.failed_reviews ? "bad" : undefined}
+              />
             </section>
 
             {notes.length > 0 && (
               <section className="card attention-list" aria-labelledby="attn-title">
-                <h2 id="attn-title" className="section-title">Needs your attention</h2>
+                <h2 id="attn-title" className="section-title">Start here</h2>
                 <ul>
                   {notes.map((n) => (
                     <li key={n.id} className={`kind-${n.kind}`}>
@@ -74,7 +85,7 @@ export default function DashboardPage() {
             )}
 
             <section aria-labelledby="classes-title">
-              <h2 id="classes-title" className="section-title">Classes</h2>
+              <h2 id="classes-title" className="section-title">Your classes</h2>
               {data.classrooms.length === 0 ? (
                 <EmptyState title="No classes yet">
                   {isAdmin ? "No classrooms have been synced from the LMS." : "No classes are assigned to your account."}
@@ -93,17 +104,17 @@ export default function DashboardPage() {
                           <dd>{c.student_count}</dd>
                         </div>
                         <div className={c.students_needing_attention ? "warn" : ""}>
-                          <dt>Need attention</dt>
+                          <dt>Need help</dt>
                           <dd>{c.students_needing_attention}</dd>
                         </div>
                         <div className={c.failed_reviews ? "bad" : ""}>
-                          <dt>Failed reviews</dt>
+                          <dt>Couldn't review</dt>
                           <dd>{c.failed_reviews}</dd>
                         </div>
                       </dl>
                       <p className="small muted class-card-foot">
                         {c.last_reviewed_at ? `Last reviewed ${formatDate(c.last_reviewed_at)}` : "Not reviewed yet"}
-                        {c.analysis_as_of && ` · analysis as of ${formatDate(c.analysis_as_of)}`}
+                        {c.analysis_as_of && ` · results as of ${formatDate(c.analysis_as_of)}`}
                       </p>
                       <span className="class-card-open">
                         {c.students_needing_attention

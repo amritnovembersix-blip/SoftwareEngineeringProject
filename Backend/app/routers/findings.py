@@ -49,6 +49,13 @@ def student_findings(
     A student has many assignments, so each finding says which one it came from (newest first).
     Pass ?assignment_id= to get one assignment, e.g. the one shown on the students page.
     The essay text is never stored, so it is never returned: only the AI's short reasons.
+
+    `standard_detail` is the standard's sub-expectation: the specific skill when `standard_description`
+    is a stem that ends in a colon (3.L.1.A.e: "...apply standard English grammar to:" + "use
+    subject/verb agreement in sentences"); null when the standard has none.
+    `condition` names the specific problem in a few words (e.g. "unclear opening"); null when the
+    reviewer gave none. `root_causes` lists the lower-grade findings the reviewer traced this one
+    back to (finding_link), each with its standard, condition and the reviewer's short rationale.
     """
     require_student(user, student_id)
     scope, scope_params = own_classrooms(user, "a.classroom_id")
@@ -59,10 +66,13 @@ def student_findings(
                f.confidence,
                f.pattern,
                f.skill_state,
+               NULLIF(f.condition, '') AS condition,
+               COALESCE(rc.root_causes, '[]'::jsonb) AS root_causes,
                st.code        AS standard_code,
                st.strand      AS strand,
                st.concept     AS concept,
                st.description AS standard_description,
+               NULLIF(TRIM(st.sub_expectation), '') AS standard_detail,
                s.lms_submission_id AS submission_id,
                s.attempt,
                a.id           AS assignment_id,
@@ -86,10 +96,23 @@ def student_findings(
             SELECT r.stance, r.reason, r.responded_at FROM teacher_response r
             WHERE r.finding_id = f.id ORDER BY r.responded_at DESC, r.id DESC LIMIT 1
         ) tr ON true
+        LEFT JOIN LATERAL (
+            -- the lower-grade findings this one was traced back to, with the reviewer's rationale
+            SELECT jsonb_agg(jsonb_build_object(
+                       'standard_code', rst.code, 'concept', rst.concept, 'strand', rst.strand,
+                       'condition', NULLIF(rf.condition, ''), 'rationale', l.rationale)
+                   ORDER BY rst.code) AS root_causes
+            FROM finding_link l
+            JOIN finding rf ON rf.id = l.root_finding_id
+            JOIN LATERAL (SELECT fs2.standard_id FROM finding_standard fs2
+                          WHERE fs2.finding_id = rf.id ORDER BY fs2.standard_id LIMIT 1) rfs ON true
+            JOIN standard rst ON rst.id = rfs.standard_id
+            WHERE l.finding_id = f.id
+        ) rc ON true
         WHERE s.student_id = %s AND s.review_status = 'succeeded' AND s.superseded_at IS NULL
           AND (%s::text IS NULL OR a.id = %s)
           AND {scope}
-        GROUP BY f.id, st.id, s.id, a.id, tr.stance, tr.reason, tr.responded_at
+        GROUP BY f.id, st.id, s.id, a.id, tr.stance, tr.reason, tr.responded_at, rc.root_causes
         ORDER BY s.submitted_at DESC, st.code
     """, (student_id, assignment_id, assignment_id, *scope_params))
     for r in rows:
@@ -121,6 +144,7 @@ def student_strengths(
     scope, scope_params = own_classrooms(user, "a.classroom_id")
     rows = db.query(f"""
         SELECT st.code AS standard_code, st.strand, st.concept, st.description AS standard_description,
+               NULLIF(TRIM(st.sub_expectation), '') AS standard_detail,
                v.strength_note, v.confidence,
                s.lms_submission_id AS submission_id, a.id AS assignment_id, a.title AS assignment_title,
                s.submitted_at

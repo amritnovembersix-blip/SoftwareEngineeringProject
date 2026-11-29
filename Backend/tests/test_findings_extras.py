@@ -170,3 +170,45 @@ def test_dismiss_with_a_reason_is_saved(people):
     assert r.status_code == 201
     assert r.json()["reason"] == "Quoted dialogue, not a run-on."
     assert [s["stance"] for s in _saved(FINDING[0]["id"])] == ["dismiss"]
+
+
+LINKED = _rows("""SELECT s.student_id, COUNT(DISTINCT l.finding_id) AS n FROM finding_link l
+                  JOIN finding f ON f.id = l.finding_id JOIN submission s ON s.id = f.submission_id
+                  JOIN assignment a ON a.id = s.assignment_id JOIN classroom c ON c.id = a.classroom_id
+                  WHERE c.teacher_id = 'demo-teacher' AND s.review_status = 'succeeded' AND s.superseded_at IS NULL
+                  GROUP BY s.student_id ORDER BY s.student_id LIMIT 1""")
+
+
+@pytest.mark.skipif(not LINKED, reason="run `python -m agentic_lab fill-demo` first")
+@pytest.mark.real_auth
+def test_findings_say_what_the_problem_is_and_where_it_comes_from(people):
+    """Each finding carries its condition (a few words naming the problem) and the lower-grade
+    findings it was traced back to (finding_link), so the teacher sees the concrete problem and its root."""
+    sid = LINKED[0]["student_id"]
+    findings = client.get(f"/students/{sid}/findings", headers=people["demo"]).json()
+    assert all("condition" in f and isinstance(f["root_causes"], list) for f in findings)
+    expected = {str(r["id"]): r["condition"] or None for r in db.query(
+        """SELECT f.id, f.condition FROM finding f JOIN submission s ON s.id = f.submission_id
+           WHERE s.student_id = %s AND s.review_status = 'succeeded' AND s.superseded_at IS NULL""", (sid,))}
+    assert {str(f["id"]): f["condition"] for f in findings} == expected
+    linked = [f for f in findings if f["root_causes"]]
+    assert len({f["id"] for f in linked}) == LINKED[0]["n"]
+    for f in linked:
+        for root in f["root_causes"]:
+            assert set(root) == {"standard_code", "concept", "strand", "condition", "rationale"}
+            assert root["standard_code"] and root["rationale"]
+
+
+@needs_data
+@pytest.mark.real_auth
+def test_findings_and_strengths_carry_the_specific_standard(people):
+    """A standard like 3.L.1.A.e is a stem ('apply standard English grammar to:') plus a sub-expectation
+    ('use subject/verb agreement in sentences'); both come back, so the teacher sees the whole standard."""
+    detail = {r["code"]: r["detail"] for r in db.query(
+        "SELECT code, NULLIF(TRIM(sub_expectation), '') AS detail FROM standard")}
+    findings = client.get(f"/students/{FINDING[0]['student_id']}/findings", headers=people["demo"]).json()
+    strengths = client.get(f"/students/{STRONG[0]['student_id']}/strengths", headers=people["demo"]).json()
+    for row in findings + strengths:
+        assert row["standard_detail"] == detail[row["standard_code"]]
+    stems = [f for f in findings if f["standard_description"].rstrip().endswith(":")]
+    assert all(f["standard_detail"] for f in stems)  # a stem always comes with its specific part

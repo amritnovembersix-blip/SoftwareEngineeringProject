@@ -44,8 +44,9 @@ describe("StudentsPage progress boundary tests", () => {
 
     renderPage();
 
+    // the class name is in the class page's header; this tab opens with a one-line guide
     await waitFor(() => {
-      expect(screen.getByText("Class 1")).toBeInTheDocument();
+      expect(screen.getByText(/whether the AI has reviewed their latest essay/)).toBeInTheDocument();
     });
     await screen.findByRole("button", { name: "Review class" });
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
@@ -57,10 +58,11 @@ describe("StudentsPage progress boundary tests", () => {
 
     renderPage();
 
+    // the class name is in the class page's header; this tab opens with a one-line guide
     await waitFor(() => {
-      expect(screen.getByText("Class 1")).toBeInTheDocument();
+      expect(screen.getByText(/whether the AI has reviewed their latest essay/)).toBeInTheDocument();
     });
-    expect(screen.getByText("5 reviewed")).toBeInTheDocument();
+    expect(screen.getByText(/\(5 of\s+5 so far\)/)).toBeInTheDocument();
   });
 
   it("shows the backend's message when a review finishes with failures", async () => {
