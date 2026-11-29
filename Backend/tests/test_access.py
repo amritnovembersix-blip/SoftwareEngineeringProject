@@ -192,3 +192,52 @@ def test_each_class_says_where_its_reviews_came_from(world):
                     else "ai")
         assert c["review_source"] == expected, c["id"]
     assert any(c["review_source"] == "demo" for c in rows)  # fill-demo's English 9 classes
+
+
+@pytest.mark.parametrize(
+    "endpoint, result_key",
+    [
+        ("concepts", "concepts"),
+        ("concept-history", None),
+    ],
+)
+def test_shared_student_explicit_other_classroom_is_hidden(
+    world, endpoint, result_key
+):
+    """A teacher must not see progress from another teacher's class."""
+
+    student_id = world["demo_student"]
+    demo_class = world["demo_class"]
+    other_teacher = world["tokens"]["other"]
+
+    db.execute(
+        """
+        INSERT INTO enrollment (classroom_id, student_id, start_date)
+        VALUES (%s, %s, CURRENT_DATE)
+        """,
+        (OTHER_CLASS, student_id),
+    )
+
+    try:
+        response = client.get(
+            f"/students/{student_id}/{endpoint}",
+            params={"classroom_id": demo_class},
+            headers=other_teacher,
+        )
+
+        assert response.status_code == 200
+
+        if result_key:
+            assert response.json()[result_key] == []
+        else:
+            assert response.json() == []
+
+    finally:
+        db.execute(
+            """
+            DELETE FROM enrollment
+            WHERE classroom_id = %s AND student_id = %s
+            """,
+            (OTHER_CLASS, student_id),
+        )
+
