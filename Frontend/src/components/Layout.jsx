@@ -186,12 +186,9 @@ export default function Layout({ children }) {
             </div>
           ))}
 
-          {classes.length >= 2 && (
-            <>
-              <div className="side-group">Analysis</div>
-              <SideLink to="/compare">Compare classes</SideLink>
-            </>
-          )}
+          {classes.length > 0 && <div className="side-group">Analysis</div>}
+          {classes.length > 0 && !isAdmin && <SideLink to="/assignments">Assignments</SideLink>}
+          {classes.length >= 2 && <SideLink to="/compare">Compare classes</SideLink>}
         </nav>
 
         <p className="side-foot">Student IDs are anonymous. Essay text is never stored.</p>
