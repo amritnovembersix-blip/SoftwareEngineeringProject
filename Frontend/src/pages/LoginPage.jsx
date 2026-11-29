@@ -66,7 +66,6 @@ export default function LoginPage() {
   const navigate = useNavigate();
   const { login } = useAuth();
 
-  const [role, setRole] = useState("Teacher");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -88,19 +87,7 @@ export default function LoginPage() {
     try {
       const result = await api.login(email.trim(), password);
 
-      // The backend determines the actual account role.
-      const actual =
-        result.role?.toLowerCase() === "admin"
-          ? "Admin"
-          : "Teacher";
-
-      if (actual !== role) {
-        setMessage(
-          `This is a ${actual} account. Please choose "${actual}" above.`
-        );
-        return;
-      }
-
+      // The backend decides the role from the account; there's nothing to choose here.
       // Save the authenticated session in AuthContext.
       login(result, rememberMe);
 
@@ -135,7 +122,7 @@ export default function LoginPage() {
         <div className="login-intro-copy">
           <h1>Academic Support, Simplified</h1>
           <p>
-            A secure platform for teachers and administrators to manage
+            A secure platform for teachers and principals to manage
             courses, students, and academic support in one place.
           </p>
         </div>
@@ -151,28 +138,6 @@ export default function LoginPage() {
           </div>
 
           <form onSubmit={handleSubmit}>
-            <div className="role-picker" aria-label="Choose your role">
-              <button
-                type="button"
-                className={`role-option ${role === "Teacher" ? "active" : ""}`}
-                onClick={() => setRole("Teacher")}
-                aria-pressed={role === "Teacher"}
-                disabled={loading}
-              >
-                <span>♙</span> Teacher
-              </button>
-
-              <button
-                type="button"
-                className={`role-option ${role === "Admin" ? "active" : ""}`}
-                onClick={() => setRole("Admin")}
-                aria-pressed={role === "Admin"}
-                disabled={loading}
-              >
-                <span>♢</span> Admin
-              </button>
-            </div>
-
             <label className="login-label" htmlFor="login-email">
               Username or Email
             </label>

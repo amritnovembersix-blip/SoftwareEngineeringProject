@@ -920,44 +920,6 @@ tr.row-flash {
   font-size: 17px;
 }
 
-.role-picker {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  border: 1px solid #d9d5e2;
-  border-radius: 12px;
-  overflow: hidden;
-  margin-bottom: 25px;
-}
-
-.role-option {
-  min-height: 58px;
-  border: 0;
-  background: white;
-  color: #302d48;
-  font: 600 16px var(--body);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 11px;
-  cursor: pointer;
-  transition: background .18s, color .18s;
-}
-
-.role-option + .role-option {
-  border-left: 1px solid #e2deea;
-}
-
-.role-option > span {
-  font-size: 21px;
-  line-height: 1;
-}
-
-.role-option.active {
-  color: #6043a1;
-  background: #f5f0ff;
-  box-shadow: inset 0 0 0 1.5px #a98bdc;
-}
-
 .login-label {
   display: block;
   margin: 17px 0 8px;
@@ -1729,10 +1691,6 @@ tr.row-flash {
 
   .login-card-heading h2 {
     font-size: 34px;
-  }
-
-  .role-option {
-    font-size: 14px;
   }
 
   .login-input-wrap {
