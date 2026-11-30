@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { api } from "../api.js";
 import { useAuth } from "../context/AuthContext.jsx";
+import { groupByCourse } from "./courseGroups.js";
 import { classPath } from "./ui.jsx";
 
 export { Status } from "./ui.jsx";
@@ -27,6 +28,7 @@ function saveSeen(ids) {
 /** Where a notification takes the teacher. */
 export function notificationTarget(n) {
   if (n.kind === "failed_reviews") return classPath(n.classroom_id, "students");
+  if (n.kind === "pending_pairs") return classPath(n.classroom_id, "pairs");
   return classPath(n.classroom_id);
 }
 
@@ -146,7 +148,8 @@ export default function Layout({ children }) {
   useEffect(() => setMenuOpen(false), [location.pathname]);
 
   const displayName = user?.name || user?.email || "Signed in";
-  const roleLabel = isAdmin ? "Admin" : "Teacher";
+  // The stored role stays "admin"; to teachers and principals it means the principal.
+  const roleLabel = isAdmin ? "Principal" : "Teacher";
 
   function logOut() {
     logout();
@@ -169,21 +172,23 @@ export default function Layout({ children }) {
 
           <div className="side-group">{isAdmin ? "All classes" : "My classes"}</div>
           {classes.length === 0 && <span className="side-empty">No classes yet</span>}
-          {classes.map((c) => (
-            <SideLink key={c.id} to={classPath(c.id)}>
-              {c.name}
-              {c.review_source === "demo" && (
-                <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
-              )}
-            </SideLink>
+          {groupByCourse(classes).map((g) => (
+            <div key={g.key} className="side-course" role="group" aria-label={g.label}>
+              <div className="side-course-name">{g.label}</div>
+              {g.classes.map((c) => (
+                <SideLink key={c.id} to={classPath(c.id)}>
+                  {c.name}
+                  {c.review_source === "demo" && (
+                    <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
+                  )}
+                </SideLink>
+              ))}
+            </div>
           ))}
 
-          {classes.length >= 2 && (
-            <>
-              <div className="side-group">Analysis</div>
-              <SideLink to="/compare">Compare classes</SideLink>
-            </>
-          )}
+          {classes.length > 0 && <div className="side-group">Analysis</div>}
+          {classes.length > 0 && !isAdmin && <SideLink to="/assignments">Assignments</SideLink>}
+          {classes.length >= 2 && <SideLink to="/compare">Compare classes</SideLink>}
         </nav>
 
         <p className="side-foot">Student IDs are anonymous. Essay text is never stored.</p>

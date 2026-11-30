@@ -167,9 +167,7 @@ export const api = {
 
   // Home
   dashboard: () => request("GET", "/dashboard"),
-  // Peer tutoring pairs are left out of this release, so their notifications are hidden too.
-  notifications: () =>
-    request("GET", "/notifications").then((rows) => (rows || []).filter((n) => n.kind !== "pending_pairs")),
+  notifications: () => request("GET", "/notifications").then((rows) => rows || []),
 
   // Classrooms
   classrooms: () => request("GET", "/classrooms"),
@@ -190,6 +188,10 @@ export const api = {
     request("GET", `/students/${enc(studentId)}/findings${qs({ assignment_id: assignmentId })}`),
   strengths: (studentId, assignmentId) =>
     request("GET", `/students/${enc(studentId)}/strengths${qs({ assignment_id: assignmentId })}`),
+
+  // Peer tutoring (FR7)
+  peerPairs: (classroomId) => request("GET", `/classrooms/${enc(classroomId)}/peer-pairs`),
+  decidePair: (pairId, status) => request("PATCH", `/peer-pairs/${enc(pairId)}`, { body: { status } }),
 
   // Review class
   startReview: (classroomId) => request("POST", `/classrooms/${enc(classroomId)}/reviews`),

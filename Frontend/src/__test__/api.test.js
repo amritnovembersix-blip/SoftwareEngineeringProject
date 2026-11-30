@@ -104,14 +104,14 @@ describe("requests", () => {
   });
 });
 
-it("hides peer-pair notifications (left out of this release)", async () => {
+it("keeps peer-pair notifications (FR7 has a screen now)", async () => {
   saveSession({ token: "abc", role: "teacher" });
   mockFetch(200, [
     { id: "needs_attention:c1", kind: "needs_attention" },
     { id: "pending_pairs:c1", kind: "pending_pairs" },
   ]);
   const rows = await api.notifications();
-  expect(rows.map((n) => n.kind)).toEqual(["needs_attention"]);
+  expect(rows.map((n) => n.kind)).toEqual(["needs_attention", "pending_pairs"]);
 });
 
 it("shortens anonymous student ids", () => {

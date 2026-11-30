@@ -286,8 +286,10 @@ export function Segmented({ options, value, onChange, label }) {
   );
 }
 
-export const studentPath = (classroomId, studentId) =>
-  `/classrooms/${encodeURIComponent(classroomId)}/students/${encodeURIComponent(studentId)}`;
+/** A student's page; with `assignmentId`, opens their findings for that assignment. */
+export const studentPath = (classroomId, studentId, { assignmentId } = {}) =>
+  `/classrooms/${encodeURIComponent(classroomId)}/students/${encodeURIComponent(studentId)}` +
+  (assignmentId ? `/findings?assignment=${encodeURIComponent(assignmentId)}` : "");
 
 export const classPath = (classroomId, tab = "") =>
   `/classrooms/${encodeURIComponent(classroomId)}${tab ? `/${tab}` : ""}`;

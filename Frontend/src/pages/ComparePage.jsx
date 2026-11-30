@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api } from "../api.js";
 import { PairedWeeklyBars } from "../components/charts.jsx";
 import { EmptyState, Status } from "../components/ui.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
+import { compareSubtitle, defaultPair } from "./compareDefaults.js";
 
 const STATUS_ROWS = [
   ["needs_attention", "Needs attention (struggling)"],
@@ -19,6 +21,7 @@ const TREND_ROWS = [
 // GET /comparison?classrooms=a,b: two classes side by side (e.g. Period 1 vs Period 2).
 // Counts only; each class reports its size so the reader can judge them fairly.
 export default function ComparePage() {
+  const { isAdmin } = useAuth();
   const [classes, setClasses] = useState(null);
   const [a, setA] = useState("");
   const [b, setB] = useState("");
@@ -32,8 +35,9 @@ export default function ComparePage() {
       .then((rows) => {
         setClasses(rows);
         if (rows.length >= 2) {
-          setA(rows[0].id);
-          setB(rows[1].id);
+          const [first, second] = defaultPair(rows);
+          setA(first);
+          setB(second);
         }
       })
       .catch(setError);
@@ -71,7 +75,7 @@ export default function ComparePage() {
     <div className="page-wrap">
       <header className="page-head">
         <h1>Compare classes</h1>
-        <p className="muted">Put two classes side by side, for example two periods of the same course.</p>
+        <p className="muted">{compareSubtitle(isAdmin)}</p>
       </header>
 
       <Status loading={!classes && !error} error={!classes ? error : null}>
