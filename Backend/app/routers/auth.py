@@ -19,6 +19,7 @@ class UserOut(BaseModel):
     role: str
     teacher_id: str | None
     display_name: str
+    student_id: str | None = None  # student accounts
 
 
 class LoginResponse(BaseModel):
@@ -29,7 +30,8 @@ class LoginResponse(BaseModel):
 
 
 def _out(u: CurrentUser) -> UserOut:
-    return UserOut(id=u.id, email=u.email, role=u.role, teacher_id=u.teacher_id, display_name=u.display_name)
+    return UserOut(id=u.id, email=u.email, role=u.role, teacher_id=u.teacher_id, display_name=u.display_name,
+                   student_id=u.student_id)
 
 
 @router.post("/login", response_model=LoginResponse)

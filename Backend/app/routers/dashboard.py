@@ -4,7 +4,7 @@ Both are read-only and computed on each request from Justin's analysis (concept_
 peer_pair_latest) and the review records, so they can never go stale or disagree with the class
 pages. A teacher sees only their own classes; an admin sees all. Counts of students, never scores.
 """
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 
 from app import db
 from app.access import classroom_filter
@@ -43,6 +43,8 @@ def dashboard(user: CurrentUser = Depends(current_user)) -> dict:
     """One card per class the user can see, plus totals for the top of the page:
     students needing attention (Developing or Beginning on 2 of their last 3 pieces of work on some
     skill), peer pairs waiting for a decision, failed reviews, and when the class was last reviewed."""
+    if user.is_student:  # class totals are about other students
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "teachers and principals only")
     classes = _class_summaries(user)
     for c in classes:
         c.pop("attention_student_ids")
@@ -68,6 +70,8 @@ def notifications(user: CurrentUser = Depends(current_user)) -> list[dict]:
     """What needs the teacher's attention now, most urgent first. Built from the same numbers as
     the dashboard, so the bell and the cards always agree. A class with nothing to report gets no
     notification. Each one has a stable `id` (kind + class) so the page can hide ones already seen."""
+    if user.is_student:  # nothing for students yet
+        return []
     out = []
     for c in _class_summaries(user):
         name, cid = c["name"], c["classroom_id"]
