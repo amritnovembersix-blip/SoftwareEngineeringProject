@@ -26,7 +26,16 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/students/{id}/concepts` | Status on every skill (FR6) | Student skill status (FR6) |
 | GET | `/students/{id}/concept-history` | Each skill's level over time | Student skill status (FR6) |
 | GET | `/classrooms/{id}/peer-pairs` | Suggested peer tutoring pairs (FR7) | Peer tutoring pairs (FR7) |
-| PATCH | `/peer-pairs/{id}` | Approve or reject a pair | Peer tutoring pairs (FR7) |
+| PATCH | `/peer-pairs/{id}` | Approve or reject a pair. with `from` (the status the teacher saw), end an approved pair (`rejected`) or put a decided one back to `suggested`; 409 if `from` is stale | Peer tutoring pairs (FR7) |
+| POST | `/meetings` | schedule a meeting with a student (FR6, teacher side) | `app/routers/meetings.py` |
+| GET | `/classrooms/{id}/meetings` | a class's meetings, upcoming first | `app/routers/meetings.py` |
+| GET | `/students/{id}/meetings` | one student's meetings (a student reads their own) | `app/routers/meetings.py` |
+| PATCH | `/meetings/{id}` | cancel a meeting | `app/routers/meetings.py` |
+| GET | `/principal/overview` | school totals, by grade, and per class (principal only) | `app/routers/principal.py` |
+| GET | `/classrooms/{id}/assignments` | a class's assignments with submitted and reviewed counts, module, named focus skills, students with a growth area and the top 3 skills by students | `app/routers/assignments.py` |
+| GET | `/classrooms/{id}/assignments/{assignment_id}/summary` | one assignment's type, module, focus skills and per-skill student counts (meets, growth area, not evident) | `app/routers/assignments.py` |
+| GET | `/standards` | the full state standards, searchable (`?grade=&strand=&q=&reviewable=`) | `app/routers/standards.py` |
+| GET | `/grade-levels/{grade}/classes` | every class in a grade side by side (`?subject=ela`) | `app/routers/principal.py` |
 | GET | `/classrooms/{id}/concept-weeks` | Heatmap: skills × weeks | Class views |
 | GET | `/classrooms/{id}/reteach-groups` | Students who share a root gap | Class views |
 | GET | `/comparison?classrooms=a,b` | Two classes side by side | Class views |
@@ -45,6 +54,7 @@ for f in $(ls AgenticAI/db/migrations/V*.sql | sort -V); do
   psql -h localhost -U sass -d sass -v ON_ERROR_STOP=1 -f "$f"
 done
 psql -h localhost -U sass -d sass -v ON_ERROR_STOP=1 -f Backend/migrations/001_app_user.sql
+psql -h localhost -U sass -d sass -v ON_ERROR_STOP=1 -f Backend/migrations/002_backend_additions.sql
 ```
 
 ("already exists" errors only mean a migration was applied before.)

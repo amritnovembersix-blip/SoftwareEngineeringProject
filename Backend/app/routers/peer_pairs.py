@@ -9,7 +9,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import db
 from app.access import require_classroom
@@ -85,7 +85,10 @@ def list_peer_pairs(
 
 
 class Decision(BaseModel):
-    status: Literal["approved", "rejected"]
+    """`status` alone decides a suggested pair. to change a decision (end an approved
+    pair, or put a decided one back to suggested), also send `from`: the status the teacher saw."""
+    status: Literal["approved", "rejected", "suggested"]
+    from_status: Literal["approved", "rejected", "suggested"] | None = Field(None, alias="from")
 
 
 @router.patch("/peer-pairs/{pair_id}")
@@ -102,12 +105,29 @@ def decide_peer_pair(pair_id: str, decision: Decision, user: CurrentUser = Depen
         raise HTTPException(status.HTTP_404_NOT_FOUND, "peer pair not found")
     require_classroom(user, found[0]["classroom_id"])
 
-    changed = db.execute("""
-        UPDATE peer_pair_suggestion
-           SET status = %s, decided_by = %s, decided_at = now()
-         WHERE id = %s AND status = 'suggested'
-     RETURNING id
-    """, (decision.status, user.email, pair_id))
+    if decision.from_status is None:
+        if decision.status == "suggested":
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                "to put a pair back to suggested, say which status it had (from)")
+        expected = "suggested"
+    else:
+        expected = decision.from_status
+    if decision.status == expected:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"this pair is already {expected}")
+    # the status the teacher saw must still be the saved one (a stale page or a second teacher: 409)
+    if decision.status == "suggested":
+        changed = db.execute("""
+            UPDATE peer_pair_suggestion SET status = 'suggested', decided_by = NULL, decided_at = NULL
+             WHERE id = %s AND status = %s
+         RETURNING id
+        """, (pair_id, expected))
+    else:
+        changed = db.execute("""
+            UPDATE peer_pair_suggestion
+               SET status = %s, decided_by = %s, decided_at = now()
+             WHERE id = %s AND status = %s
+         RETURNING id
+        """, (decision.status, user.email, pair_id, expected))
     if not changed:
         current = db.query("SELECT status FROM peer_pair_suggestion WHERE id = %s", (pair_id,))[0]["status"]
         raise HTTPException(status.HTTP_409_CONFLICT, f"this pair was already {current}")

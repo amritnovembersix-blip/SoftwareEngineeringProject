@@ -17,10 +17,15 @@ def _forbidden(what: str) -> HTTPException:
     return HTTPException(status.HTTP_403_FORBIDDEN, f"this {what} is not in your classes")
 
 
+_ENROLLED = "SELECT classroom_id FROM enrollment WHERE student_id = %s"
+
+
 def classroom_filter(user: CurrentUser) -> tuple[str, tuple]:
     """A SQL condition on classroom alias `c` limiting rows to what the user may see."""
     if user.is_admin:
         return "true", ()
+    if user.is_student:  # the classes they're enrolled in
+        return f"c.id IN ({_ENROLLED})", (user.student_id,)
     return "c.teacher_id = %s", (user.teacher_id,)
 
 
@@ -33,6 +38,8 @@ def own_classrooms(user: CurrentUser, column: str) -> tuple[str, tuple]:
     """
     if user.is_admin:
         return "true", ()
+    if user.is_student:
+        return f"{column} IN ({_ENROLLED})", (user.student_id,)
     return f"{column} IN (SELECT id FROM classroom WHERE teacher_id = %s)", (user.teacher_id,)
 
 
@@ -41,6 +48,8 @@ def require_classroom(user: CurrentUser, classroom_id: str) -> None:
     rows = db.query("SELECT teacher_id FROM classroom WHERE id = %s", (classroom_id,))
     if not rows:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "classroom not found")
+    if user.is_student:  # every class view shows other students
+        raise _forbidden("classroom")
     if not user.is_admin and rows[0]["teacher_id"] != user.teacher_id:
         raise _forbidden("classroom")
 
@@ -52,6 +61,10 @@ def require_student(user: CurrentUser, student_id: str) -> None:
     if not db.query("SELECT 1 FROM student WHERE id = %s", (student_id,)):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "student not found")
     if user.is_admin:
+        return
+    if user.is_student:  # only their own record
+        if student_id != user.student_id:
+            raise _forbidden("student")
         return
     if not db.query("""
             SELECT 1 FROM enrollment e JOIN classroom c ON c.id = e.classroom_id

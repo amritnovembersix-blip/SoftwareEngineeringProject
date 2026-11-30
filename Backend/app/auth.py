@@ -32,13 +32,18 @@ _bearer = HTTPBearer(auto_error=False)
 class CurrentUser:
     id: int
     email: str
-    role: str  # "teacher" or "admin"
+    role: str  # "teacher", "admin" or "student"
     teacher_id: str | None
     display_name: str
+    student_id: str | None = None  # a student account's own student row
 
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def is_student(self) -> bool:
+        return self.role == "student"
 
 
 def hash_password(password: str) -> str:
@@ -72,7 +77,7 @@ def create_token(user_id: int, role: str) -> str:
 def authenticate(email: str, password: str) -> CurrentUser | None:
     """Return the user if the email and password match an active account, otherwise None."""
     rows = db.query(
-        "SELECT id, email, password_hash, role, teacher_id, display_name, is_active "
+        "SELECT id, email, password_hash, role, teacher_id, display_name, is_active, student_id "
         "FROM app_user WHERE email = %s",
         (email.strip().lower(),),
     )
@@ -83,7 +88,8 @@ def authenticate(email: str, password: str) -> CurrentUser | None:
     if not verify_password(password, row["password_hash"]) or not row["is_active"]:
         return None
     db.execute("UPDATE app_user SET last_login_at = now() WHERE id = %s", (row["id"],))
-    return CurrentUser(row["id"], row["email"], row["role"], row["teacher_id"], row["display_name"])
+    return CurrentUser(row["id"], row["email"], row["role"], row["teacher_id"], row["display_name"],
+                       row["student_id"])
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -103,13 +109,13 @@ def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer)) 
         raise _unauthorized("invalid token")
     # Re-read the account so a deactivated user or a changed role takes effect immediately.
     rows = db.query(
-        "SELECT id, email, role, teacher_id, display_name FROM app_user WHERE id = %s AND is_active",
+        "SELECT id, email, role, teacher_id, display_name, student_id FROM app_user WHERE id = %s AND is_active",
         (user_id,),
     )
     if not rows:
         raise _unauthorized("account not found or disabled")
     r = rows[0]
-    return CurrentUser(r["id"], r["email"], r["role"], r["teacher_id"], r["display_name"])
+    return CurrentUser(r["id"], r["email"], r["role"], r["teacher_id"], r["display_name"], r["student_id"])
 
 
 def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUser:

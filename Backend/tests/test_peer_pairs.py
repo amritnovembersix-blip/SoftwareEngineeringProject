@@ -160,3 +160,35 @@ def test_the_class_teacher_decides_and_is_recorded(pair, tokens):
     r = client.patch(f"/peer-pairs/{pair}", json={"status": "rejected"}, headers=headers)
     assert r.status_code == 200 and r.json()["decided_by"] == email
     assert _saved(pair)["decided_by"] == email
+
+
+# a decision can be changed by naming the status the teacher saw (`from`), so a stale
+# page or a second teacher still gets a 409 instead of silently overwriting.
+
+def test_end_an_approved_pair(pair):
+    client.patch(f"/peer-pairs/{pair}", json={"status": "approved"})
+    r = client.patch(f"/peer-pairs/{pair}", json={"status": "rejected", "from": "approved"})
+    assert r.status_code == 200 and r.json()["status"] == "rejected"
+    saved = _saved(pair)
+    assert saved["status"] == "rejected" and saved["decided_at"] is not None
+
+
+def test_undo_a_decision_puts_the_pair_back_to_suggested(pair):
+    client.patch(f"/peer-pairs/{pair}", json={"status": "rejected"})
+    r = client.patch(f"/peer-pairs/{pair}", json={"status": "suggested", "from": "rejected"})
+    assert r.status_code == 200 and r.json()["status"] == "suggested"
+    saved = _saved(pair)
+    assert saved["status"] == "suggested" and saved["decided_by"] is None and saved["decided_at"] is None
+
+
+def test_a_change_from_a_stale_status_is_409(pair):
+    client.patch(f"/peer-pairs/{pair}", json={"status": "approved"})
+    r = client.patch(f"/peer-pairs/{pair}", json={"status": "rejected", "from": "suggested"})
+    assert r.status_code == 409 and r.json()["detail"] == "this pair was already approved"
+    assert _saved(pair)["status"] == "approved"
+
+
+def test_changing_to_the_same_status_is_409(pair):
+    client.patch(f"/peer-pairs/{pair}", json={"status": "approved"})
+    r = client.patch(f"/peer-pairs/{pair}", json={"status": "approved", "from": "approved"})
+    assert r.status_code == 409
