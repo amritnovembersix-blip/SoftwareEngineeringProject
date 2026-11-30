@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
 import { ConceptStatus, LevelChip, LEVEL_HELP, STATUS_HELP } from "../components/ui.jsx";
+import { getUser } from "../api.js";
 
 /**
  * "How SASS works": everything a newcomer needs to read the app without knowing the dataset.
  * Plain words only; every term the screens use is in the glossary at the end.
  */
 export default function HelpPage() {
+  const isStudent = getUser()?.role === "student";
   return (
     <div className="page-wrap help-page">
       <nav className="crumbs" aria-label="Breadcrumb">
@@ -15,6 +17,17 @@ export default function HelpPage() {
         <h1>How SASS works</h1>
         <p className="muted">A two-minute guide for anyone opening SASS for the first time.</p>
       </header>
+
+      {isStudent && (
+        <section className="card">
+          <h2>For students</h2>
+          <p>
+            <strong>My progress</strong> shows the writing skills you're working on. <strong>Needs attention</strong>{" "}
+            means you needed support on 2 of your last 3 pieces of work; <strong>Secure</strong> means you've got it.
+            Only you and your teachers can see this page. The rest of this guide explains the words SASS uses.
+          </p>
+        </section>
+      )}
 
       <section className="card">
         <h2>What SASS does</h2>

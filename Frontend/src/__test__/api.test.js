@@ -33,6 +33,7 @@ describe("login", () => {
       name: "Ms. Rivera",
       role: "teacher",
       teacher_id: "demo-teacher",
+      student_id: null,
     });
     // login is sent without an Authorization header
     const [, opts] = global.fetch.mock.calls[0];
@@ -116,4 +117,24 @@ it("keeps peer-pair notifications (FR7 has a screen now)", async () => {
 
 it("shortens anonymous student ids", () => {
   expect(shortId("5660cf806c38b591345c")).toBe("5660cf80");
+});
+describe("respondToFinding", () => {
+  it("posts the stance and reason as JSON to the finding's responses", async () => {
+    mockFetch(201, { finding_id: "f1", stance: "disagree" });
+    await api.respondToFinding("f1", { stance: "disagree", reason: "Fine as is" });
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/findings\/f1\/responses$/);
+    expect(opts.method).toBe("POST");
+    expect(JSON.parse(opts.body)).toEqual({ stance: "disagree", reason: "Fine as is" });
+  });
+});
+
+describe("decidePair", () => {
+  it("sends the status, and the status the teacher saw when changing a decision", async () => {
+    mockFetch(200, {});
+    await api.decidePair("p1", "approved");
+    expect(JSON.parse(global.fetch.mock.calls[0][1].body)).toEqual({ status: "approved" });
+    await api.decidePair("p1", "rejected", "approved");
+    expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ status: "rejected", from: "approved" });
+  });
 });

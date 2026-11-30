@@ -8,6 +8,7 @@ import SkillsGridTab from "./class/SkillsGridTab.jsx";
 import TermTab from "./class/TermTab.jsx";
 import PeerPairsTab from "./class/PeerPairsTab.jsx";
 import ByAssignmentTab from "./class/ByAssignmentTab.jsx";
+import MeetingsTab from "./class/MeetingsTab.jsx";
 
 /**
  * Every student's latest status on every skill in this class: one
@@ -107,6 +108,7 @@ export default function ClassPage() {
                 { to: `${base}/skills`, label: "Skill grid" },
                 { to: `${base}/term`, label: "Progress over time" },
                 { to: `${base}/pairs`, label: "Peer tutoring" },
+                { to: `${base}/meetings`, label: "Meetings" },
               ]}
             />
 
@@ -117,6 +119,7 @@ export default function ClassPage() {
               <Route path="skills" element={<SkillsGridTab ctx={ctx} />} />
               <Route path="term" element={<TermTab ctx={ctx} />} />
               <Route path="pairs" element={<PeerPairsTab ctx={ctx} />} />
+              <Route path="meetings" element={<MeetingsTab ctx={ctx} />} />
               <Route path="*" element={<Navigate to={base} replace />} />
             </Routes>
           </>

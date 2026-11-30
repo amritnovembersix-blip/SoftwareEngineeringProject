@@ -13,10 +13,35 @@ const LEGEND = {
   too_little_evidence: "Blank = not enough work yet",
 };
 
-/** Column header text: "Revise and Edit · Gr 8". */
+const MAX_NAME = 18; // characters of the skill name in a column header
+
+/** Full name for hover text and cells: "Revise and Edit · Gr 8". */
 const columnLabel = (c) => {
   const g = gradeOf(c.concept_code);
   return `${c.concept_name || c.concept_code}${g ? ` · Gr ${g}` : ""}`;
+};
+
+/** Column header text, kept short: "Revise and Edit · 8", "Use Precise Langua… · 9–10". */
+export const shortLabel = (c) => {
+  const name = c.concept_name || c.concept_code;
+  const g = gradeOf(c.concept_code);
+  const cut = name.length > MAX_NAME ? `${name.slice(0, MAX_NAME).trimEnd()}…` : name;
+  return `${cut}${g ? ` · ${g}` : ""}`;
+};
+
+/** Hover text for a column header: full name, grade, code and how many are struggling. */
+const columnTitle = (c) => {
+  const g = gradeOf(c.concept_code);
+  const n = c.counts.needs_attention;
+  return [
+    c.concept_name || c.concept_code,
+    g ? `Grade ${g} level · ${c.strand || ""}`.trim() : c.strand,
+    `Standard ${c.concept_code}`,
+    c.concept_description ? c.concept_description.trim() : null,
+    n ? `${n} ${n === 1 ? "student" : "students"} struggling` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
 };
 
 // Students (rows) x skills (columns); each cell is the student's current level on that skill.
@@ -95,6 +120,8 @@ export default function SkillsGridTab({ ctx }) {
               {rows.length} students · {columns.length} skills · students who need the most help first
             </span>
           </div>
+          <Legend legend={LEGEND} />
+          <p className="small muted">Hover over a column name or a square for details. Click a student to open their page.</p>
 
           {columns.length === 0 ? (
             <p className="notice">No skills match. Try "Every skill" or another area.</p>
@@ -105,11 +132,10 @@ export default function SkillsGridTab({ ctx }) {
                   <tr>
                     <th className="sticky-col">Student</th>
                     {shown.map((c) => (
-                      <th key={c.concept_code} className="rot" title={`${columnLabel(c)} (standard ${c.concept_code})`}>
-                        <span>{columnLabel(c)}</span>
+                      <th key={c.concept_code} className="rot" title={columnTitle(c)}>
+                        <span>{shortLabel(c)}</span>
                       </th>
                     ))}
-                    <th className="num" title="How many skills this student is struggling with">Struggling with</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -140,7 +166,6 @@ export default function SkillsGridTab({ ctx }) {
                           </td>
                         );
                       })}
-                      <td className="num strong">{r.gaps}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -152,7 +177,6 @@ export default function SkillsGridTab({ ctx }) {
                         {c.counts.needs_attention || ""}
                       </td>
                     ))}
-                    <td />
                   </tr>
                 </tfoot>
               </table>
@@ -164,8 +188,6 @@ export default function SkillsGridTab({ ctx }) {
               {showAll ? `Show the first ${MAX_COLUMNS} skills` : `Show all ${columns.length} skills`}
             </button>
           )}
-          <Legend legend={LEGEND} />
-          <p className="small muted">Hover over a square for details. Click a student to open their page.</p>
         </section>
       )}
     </Status>

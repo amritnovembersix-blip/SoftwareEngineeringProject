@@ -1,61 +1,39 @@
-import { useCallback, useEffect, useState } from "react";
-import { api, formatDate } from "../../api.js";
-import { EmptyState, PageGuide, SkillName, Status, StudentLink } from "../../components/ui.jsx";
-
-const PILL = { suggested: "pill-in_progress", approved: "pill-succeeded", rejected: "pill-not_reviewed" };
+import { Link } from "react-router-dom";
+import { formatDate, getUser, shortId } from "../../api.js";
+import usePeerPairs from "../../components/usePeerPairs.js";
+import { EmptyState, PageGuide, SkillName, Status, StudentLink, studentPath } from "../../components/ui.jsx";
 
 /**
- * FR7: peer tutoring suggestions for one class. The analysis pairs a student who is secure on a
- * skill with one who needs attention on it; the teacher approves or rejects each pair once.
+ * FR7 for one class: the pairs the teacher approved (who is tutoring whom now), and which students
+ * have suggestions waiting. Suggestions are approved or rejected on each student's page.
  */
 export default function PeerPairsTab({ ctx }) {
   const { classroomId } = ctx;
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(null);
-  const [message, setMessage] = useState(null);
+  const { data, error, busy, message, decide, pairs } = usePeerPairs(classroomId);
+  const canDecide = getUser()?.role === "teacher";
+  const approved = pairs.filter((p) => p.status === "approved");
+  const suggested = pairs.filter((p) => p.status === "suggested");
+  const rejected = pairs.filter((p) => p.status === "rejected").length;
 
-  const load = useCallback(() => {
-    return api
-      .peerPairs(classroomId)
-      .then((d) => {
-        setData(d);
-        setError(null);
-      })
-      .catch(setError);
-  }, [classroomId]);
-
-  useEffect(() => {
-    setData(null);
-    load();
-  }, [load]);
-
-  async function decide(pairId, status) {
-    setBusy(pairId);
-    setMessage(null);
-    try {
-      const updated = await api.decidePair(pairId, status);
-      setData((d) => ({
-        ...d,
-        pending: d.pairs.filter((p) => p.pair_id !== pairId && p.status === "suggested").length,
-        pairs: d.pairs.map((p) => (p.pair_id === pairId ? updated : p)),
-      }));
-    } catch (e) {
-      setMessage(e.message || String(e));
-      await load();
-    } finally {
-      setBusy(null);
+  // waiting suggestions by the student who would get help: [{ id, skills: Set, tutors }]
+  const waiting = [];
+  const byTutee = new Map();
+  for (const p of suggested) {
+    const id = p.tutee.student_id;
+    if (!byTutee.has(id)) {
+      byTutee.set(id, { id, skills: new Set(), tutors: 0 });
+      waiting.push(byTutee.get(id));
     }
+    byTutee.get(id).skills.add(p.concept_name || p.skill_code);
+    byTutee.get(id).tutors += 1;
   }
 
-  const pairs = data?.pairs || [];
-
   return (
-    <section aria-labelledby="pairs-title">
-      <h2 id="pairs-title">Peer tutoring suggestions</h2>
+    <section aria-labelledby="pairs-title" className="stack">
+      <h2 id="pairs-title">Peer tutoring</h2>
       <PageGuide>
-        SASS pairs a student who is secure on a skill with one who needs attention on it. Nothing happens until you
-        approve.
+        Who is tutoring whom in this class. SASS suggests pairing a student who met a skill on each of their last 3 pieces of work with one who needs
+        attention on it; approve or reject suggestions on each student's page, and end a pair here or there.
       </PageGuide>
 
       {message && (
@@ -63,74 +41,90 @@ export default function PeerPairsTab({ ctx }) {
           {message}
         </p>
       )}
-
       <Status loading={!data && !error} error={error}>
         {data && pairs.length === 0 && (
-          <EmptyState title="No peer tutoring suggestions yet">
+          <EmptyState title="No peer tutoring yet">
             Suggestions appear after SASS analyzes the class's reviewed work.
           </EmptyState>
         )}
         {pairs.length > 0 && (
           <>
-            <p className="small muted">
-              {data.pending === 0 ? "Every suggestion has been decided." : `${data.pending} waiting for your decision.`}
-            </p>
-            <div className="table-box">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Skill</th>
-                    <th>Tutor</th>
-                    <th>Gets help</th>
-                    <th>Decision</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {pairs.map((p) => (
-                    <tr key={p.pair_id}>
-                      <td>
-                        <SkillName code={p.skill_code} name={p.concept_name} strand={p.strand} compact showCode />
-                      </td>
-                      <td>
-                        <StudentLink classroomId={classroomId} studentId={p.tutor.student_id} bare />
-                        {p.tutor.status_label && <span className="small muted"> · {p.tutor.status_label}</span>}
-                      </td>
-                      <td>
-                        <StudentLink classroomId={classroomId} studentId={p.tutee.student_id} bare />
-                        {p.tutee.status_label && <span className="small muted"> · {p.tutee.status_label}</span>}
-                      </td>
-                      <td>
-                        <span className={`pill ${PILL[p.status] || ""}`}>{p.status_label}</span>
-                        {p.decided_at && <span className="small muted"> {formatDate(p.decided_at)}</span>}
-                      </td>
-                      <td className="right">
-                        {p.status === "suggested" && (
-                          <>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-primary"
-                              disabled={busy === p.pair_id}
-                              onClick={() => decide(p.pair_id, "approved")}
-                            >
-                              Approve
-                            </button>{" "}
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              disabled={busy === p.pair_id}
-                              onClick={() => decide(p.pair_id, "rejected")}
-                            >
-                              Reject
-                            </button>
-                          </>
-                        )}
-                      </td>
-                    </tr>
+            <section className="card" aria-labelledby="current-pairs-title">
+              <h3 id="current-pairs-title" className="section-title">Current pairs</h3>
+              {approved.length === 0 ? (
+                <p className="small muted">No pairs approved yet.</p>
+              ) : (
+                <div className="table-box">
+                  <table aria-labelledby="current-pairs-title">
+                    <thead>
+                      <tr>
+                        <th>Skill</th>
+                        <th>Tutor</th>
+                        <th>Gets help</th>
+                        <th>Approved</th>
+                        {canDecide && <th />}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {approved.map((p) => (
+                        <tr key={p.pair_id}>
+                          <td>
+                            <SkillName code={p.skill_code} name={p.concept_name} strand={p.strand} compact showCode />
+                          </td>
+                          <td>
+                            <StudentLink classroomId={classroomId} studentId={p.tutor.student_id} bare />
+                          </td>
+                          <td>
+                            <StudentLink classroomId={classroomId} studentId={p.tutee.student_id} bare />
+                            {p.tutee.status_label && <span className="small muted"> · now {p.tutee.status_label}</span>}
+                          </td>
+                          <td className="small muted">{p.decided_at ? formatDate(p.decided_at) : "—"}</td>
+                          {canDecide && (
+                            <td className="right">
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={busy === p.pair_id}
+                                onClick={() => decide(p.pair_id, "rejected", "approved")}
+                              >
+                                End pairing
+                              </button>
+                            </td>
+                          )}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {waiting.length > 0 && (
+              <section className="card" aria-labelledby="waiting-title">
+                <h3 id="waiting-title" className="section-title">
+                  Waiting for your decision ({suggested.length})
+                </h3>
+                <p className="small muted">Students who could get help, by suggestion. Open one to approve or reject.</p>
+                <ul className="plain-list">
+                  {waiting.map((w) => (
+                    <li key={w.id}>
+                      <Link className="mono" to={`${studentPath(classroomId, w.id)}/peer-tutoring`}>
+                        {shortId(w.id)}
+                      </Link>{" "}
+                      <span className="small">
+                        · {[...w.skills].join(", ")} ({w.tutors} possible {w.tutors === 1 ? "tutor" : "tutors"})
+                      </span>
+                    </li>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </ul>
+              </section>
+            )}
+
+            {rejected > 0 && (
+              <p className="small muted">
+                {rejected} rejected {rejected === 1 ? "suggestion" : "suggestions"} not shown.
+              </p>
+            )}
           </>
         )}
       </Status>

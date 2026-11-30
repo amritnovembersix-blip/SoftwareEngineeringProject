@@ -54,6 +54,7 @@ export function AuthProvider({ children }) {
     role,
     isAdmin: role === "admin",
     isTeacher: role === "teacher",
+    isStudent: role === "student",
     isAuthenticated,
     login,
     logout,

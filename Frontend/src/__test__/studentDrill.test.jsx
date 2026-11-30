@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { api } from "../api.js";
 import { studentPath } from "../components/ui.jsx";
@@ -7,8 +7,10 @@ import StudentPage from "../pages/StudentPage.jsx";
 
 vi.mock("../api.js", async (importOriginal) => {
   const real = await importOriginal();
-  const calls = ["concepts", "findings", "strengths", "classrooms", "students", "conceptHistory"];
-  return { ...real, api: Object.fromEntries(calls.map((k) => [k, vi.fn()])) };
+  const calls = ["concepts", "findings", "strengths", "classrooms", "students", "conceptHistory", "studentMeetings", "peerPairs"];
+  const api = Object.fromEntries(calls.map((k) => [k, vi.fn()]));
+  api.peerPairs.mockResolvedValue({ pairs: [], pending: 0 });
+  return { ...real, api };
 });
 
 afterEach(() => {
@@ -44,6 +46,7 @@ function renderAt(url) {
   api.strengths.mockResolvedValue([]);
   api.classrooms.mockResolvedValue([{ id: "c1", name: "English 9, Period 1" }]);
   api.students.mockResolvedValue([]);
+  api.studentMeetings.mockResolvedValue({ meetings: [] });
   api.conceptHistory.mockResolvedValue({ points: [] });
   return render(
     <MemoryRouter initialEntries={[url]}>
@@ -75,5 +78,20 @@ describe("student drill-down", () => {
   it("labels the tab count as the whole term", async () => {
     renderAt("/classrooms/c1/students/s1");
     expect(await screen.findByRole("link", { name: /flagged this term/i })).toBeTruthy();
+  });
+
+  it("puts every section in a tab under the summary, peer tutoring and meetings included", async () => {
+    renderAt("/classrooms/c1/students/s1");
+    const tabs = await screen.findByRole("navigation", { name: "Student views" });
+    const names = within(tabs).getAllByRole("link").map((l) => l.textContent);
+    expect(names.map((n) => n.replace(/\d+/g, "").trim())).toEqual([
+      "Skills", "Flagged this term", "Strengths", "Peer tutoring", "Meetings",
+    ]);
+    expect(screen.queryByRole("heading", { name: "Meetings" })).toBeNull(); // not on the Skills tab
+  });
+
+  it("opens the peer tutoring tab from its own URL", async () => {
+    renderAt("/classrooms/c1/students/s1/peer-tutoring");
+    expect(await screen.findByRole("heading", { name: "Peer tutoring" })).toBeTruthy();
   });
 });

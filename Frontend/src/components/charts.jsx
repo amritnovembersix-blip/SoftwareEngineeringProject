@@ -193,3 +193,95 @@ export function PairedWeeklyBars({ weeks, series, height = 170, valueLabel }) {
     </figure>
   );
 }
+const LEVEL_NAMES = ["Meets", "Approaching", "Developing", "Beginning"];
+// Short axis names so they fit around the chart; the full name is in the hover text and description.
+const STRAND_SHORT = {
+  "Reading Literary Text": "Literature",
+  "Reading Informational Text": "Informational",
+  Reading: "Reading (gr 3–5)",
+  "Speaking and Listening": "Speaking",
+};
+
+/**
+ * Per strand, the average latest level (0 Meets .. 3 Beginning, one decimal) over the
+ * skills with enough work, sorted by strand name:
+ * [{ strand, level, label, assessed, needsAttention }]. A level, never a score or a percentage.
+ */
+export function strandLevels(concepts) {
+  const by = new Map();
+  for (const c of concepts || []) {
+    if (!c.strand || c.status === "too_little_evidence" || c.current_level == null) continue;
+    const s = by.get(c.strand) || { strand: c.strand, sum: 0, assessed: 0, needsAttention: 0 };
+    s.sum += c.current_level;
+    s.assessed += 1;
+    if (c.status === "needs_attention") s.needsAttention += 1;
+    by.set(c.strand, s);
+  }
+  return [...by.values()]
+    .map(({ sum, ...s }) => {
+      const level = Math.round((10 * sum) / s.assessed) / 10;
+      return { strand: s.strand, level, label: LEVEL_NAMES[Math.round(level)], assessed: s.assessed,
+               needsAttention: s.needsAttention };
+    })
+    .sort((a, b) => a.strand.localeCompare(b.strand));
+}
+
+/**
+ * A spider chart with one axis per strand (Writing, Language, Reading ...). Further out
+ * is better: the rings are Beginning (inner) to Meets (outer). Needs at least three strands.
+ */
+export function StrandRadar({ concepts, size = 300 }) {
+  const rows = strandLevels(concepts);
+  if (rows.length < 3) return null;
+  const padX = 60; // room for axis names left and right
+  const cx = size / 2 + padX;
+  const cy = size / 2 - 6;
+  const R = size / 2 - 70;
+  const n = rows.length;
+  const angle = (i) => -Math.PI / 2 + (2 * Math.PI * i) / n;
+  const at = (i, r) => [cx + r * Math.cos(angle(i)), cy + r * Math.sin(angle(i))];
+  const radius = (level) => ((3 - level + 1) / 4) * R; // Beginning = 1/4, Meets = full
+  const ring = (k) => rows.map((_, i) => at(i, (k / 4) * R).map((v) => v.toFixed(1)).join(",")).join(" ");
+  const shape = rows.map((r, i) => at(i, radius(r.level)).map((v) => v.toFixed(1)).join(",")).join(" ");
+  const description = rows
+    .map((r) => `${r.strand}: ${r.label} (${r.assessed} skills${r.needsAttention ? `, ${r.needsAttention} need attention` : ""})`)
+    .join("; ");
+  return (
+    <figure className="strand-radar">
+      <svg viewBox={`0 0 ${size + 2 * padX} ${size - 12}`} width={size + 2 * padX} role="img" aria-label={`Level by area. ${description}`}>
+        {[1, 2, 3, 4].map((k) => (
+          <polygon key={k} points={ring(k)} className="radar-ring" />
+        ))}
+        {rows.map((_, i) => {
+          const [x, y] = at(i, R);
+          return <line key={i} x1={cx} y1={cy} x2={x} y2={y} className="radar-axis" />;
+        })}
+        {[3, 2, 1, 0].map((lvl) => (
+          <text key={lvl} x={cx + 3} y={cy - radius(lvl) + 10} className="radar-ring-label">
+            {LEVEL_NAMES[lvl]}
+          </text>
+        ))}
+        <polygon points={shape} className="radar-shape" />
+        {rows.map((r, i) => {
+          const [x, y] = at(i, radius(r.level));
+          return (
+            <circle key={r.strand} cx={x} cy={y} r={4} className="radar-dot">
+              <title>{`${r.strand}: ${r.label} on average over ${r.assessed} skills`}</title>
+            </circle>
+          );
+        })}
+        {rows.map((r, i) => {
+          const [x, y] = at(i, R + 16);
+          const anchor = Math.abs(x - cx) < 4 ? "middle" : x > cx ? "start" : "end";
+          return (
+            <text key={r.strand} x={x} y={y + 4} textAnchor={anchor} className="radar-label">
+              <title>{r.strand}</title>
+              {STRAND_SHORT[r.strand] || r.strand}
+            </text>
+          );
+        })}
+      </svg>
+      <figcaption className="small muted">Further out is better. Only skills with enough work count.</figcaption>
+    </figure>
+  );
+}

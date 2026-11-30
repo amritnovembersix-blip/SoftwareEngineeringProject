@@ -880,7 +880,7 @@
 }
 
 .skill-grid th.rot {
-  height: 190px;
+  height: 130px;
   vertical-align: bottom;
   width: 30px;
   min-width: 30px;
@@ -894,7 +894,7 @@
   font-size: 12px;
   font-weight: 600;
   padding-bottom: 4px;
-  max-height: 185px;
+  max-height: 125px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1473,4 +1473,370 @@ a.btn {
 
 .nowrap {
   white-space: nowrap;
+}
+/* first-login guide (FR10) */
+.guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(20, 16, 36, 0.45);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+
+.guide {
+  max-width: 520px;
+  width: 100%;
+}
+
+.guide ol {
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+/* a concept's standard text under a skill (What to reteach first). */
+.concept-standard {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.concept-standard .standard-stem {
+  margin: 0 0 4px;
+}
+.concept-standard .standard-items {
+  margin: 0;
+  padding-left: 18px;
+}
+
+/* per-skill bars on the By assignment tab. */
+.skill-bars {
+  list-style: none;
+  margin: 4px 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.skill-bar-row {
+  display: grid;
+  grid-template-columns: minmax(140px, 260px) 1fr auto;
+  gap: 10px;
+  align-items: center;
+}
+.skill-bar-name {
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skill-bar {
+  display: flex;
+  height: 14px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--lvl-none);
+}
+.seg-meets {
+  background: var(--lvl0);
+}
+.seg-growth {
+  background: var(--lvl2);
+}
+.seg-none {
+  background: var(--lvl-none);
+}
+.skill-bar-count {
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .skill-bar-row {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+}
+
+/* the student summary's spider chart (level by strand). */
+.summary-with-chart {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+}
+.summary-with-chart > .stat-row {
+  flex: 1 1 380px;
+}
+.strand-radar {
+  margin: 0 auto;
+  max-width: 100%;
+  text-align: center;
+}
+.strand-radar svg {
+  max-width: 100%;
+  height: auto;
+}
+.radar-ring {
+  fill: none;
+  stroke: var(--line-soft);
+}
+.radar-axis {
+  stroke: var(--line-soft);
+}
+.radar-ring-label {
+  font-size: 9px;
+  fill: var(--muted);
+}
+.radar-shape {
+  fill: var(--series0);
+  fill-opacity: 0.22;
+  stroke: var(--series0);
+  stroke-width: 2;
+}
+.radar-dot {
+  fill: var(--series0);
+}
+.radar-label {
+  font-size: 12px;
+  font-weight: 600;
+  fill: currentColor;
+}
+
+/* the student findings tab (skill groups, grade blocks, finding rows, answers). */
+.grade-block {
+  border-top: 1px solid var(--line-soft);
+  padding-top: 10px;
+  margin-top: 10px;
+}
+.grade-block-title {
+  margin: 0 0 6px;
+  font-size: 14px;
+}
+.standard-block {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.finding-row {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-soft);
+  border-left: 4px solid var(--lvl2);
+  border-radius: 8px;
+}
+.finding-row.answered.stance-agree {
+  border-left-color: var(--lvl0);
+}
+.finding-row.answered.stance-disagree,
+.finding-row.answered.stance-dismiss {
+  border-left-color: var(--lvl-none);
+}
+.finding-row p {
+  margin: 0;
+}
+.evidence-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.evidence-table th {
+  text-align: left;
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  padding: 2px 8px 4px 0;
+  white-space: nowrap;
+}
+.evidence-table td {
+  padding: 4px 8px 4px 0;
+  vertical-align: top;
+  border-top: 1px solid var(--line-soft);
+}
+.evidence-table td:first-child {
+  width: 1%;
+}
+.answer-buttons,
+.group-answer .row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.group-answer {
+  margin-bottom: 4px;
+}
+.answer-all {
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.answer-form {
+  display: grid;
+  gap: 6px;
+  max-width: 560px;
+}
+.answer-form textarea {
+  width: 100%;
+  font: inherit;
+}
+.stance-text {
+  margin: 0;
+}
+
+/* the peer tutoring card is a link target (#peer-tutoring); clear the top bar. */
+#peer-tutoring {
+  scroll-margin-top: 80px;
+}
+.pair-suggestions li {
+  gap: 8px;
+  padding: 4px 0;
+}
+
+/* collapsible course groups, the class filter and the principal's grade levels. */
+.side-course-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  font: 600 13px var(--body);
+  color: #cfc7e6;
+  text-align: left;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.side-course-toggle:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.side-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: #a79dc4;
+  padding-left: 8px;
+}
+.side-link .side-count {
+  float: right;
+}
+.side-link.active .side-count {
+  color: #ffffff;
+}
+.side-search {
+  margin: 2px 6px 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font: 13px var(--body);
+}
+.side-search::placeholder {
+  color: #a79dc4;
+}
+.side-grade {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.side-sub .side-link {
+  display: block;
+  padding-left: 22px;
+  font-size: 13px;
+}
+
+/* units on the Assignments page. */
+.unit-group > summary {
+  cursor: pointer;
+  padding: 8px 2px;
+  list-style: revert;
+}
+.unit-title {
+  font: 600 18px var(--display);
+}
+.unit-group[open] > summary {
+  margin-bottom: 8px;
+}
+.top-skills li {
+  padding: 1px 0;
+}
+
+/* student summary panel (summary and counts left, chart right) and peer tutoring tab. */
+.student-summary {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 20px 28px;
+  align-items: center;
+}
+.student-summary-main {
+  flex: 1 1 360px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.student-summary-main .summary-sentence {
+  margin: 0;
+}
+.student-summary-chart {
+  flex: 0 1 300px;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  margin: 0 auto;
+}
+.student-summary-chart h2 {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 600;
+}
+.student-summary-chart .strand-radar svg {
+  width: 100%;
+  height: auto;
+}
+.student-summary-chart .strand-radar figcaption {
+  font-size: 11px;
+}
+.stat-row-compact {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.stat-row-compact .stat-card {
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.stat-row-compact .stat-value {
+  font-size: 22px;
+}
+.pair-boxes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+.pair-box {
+  border: 1px solid var(--line-soft);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+.pair-box-title {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.pair-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line-soft);
+}
+.pair-row:first-child {
+  border-top: 0;
+}
+.pair-skill {
+  display: grid;
+  flex: 1;
+  line-height: 1.3;
+}
+.pair-declined summary {
+  cursor: pointer;
+  color: var(--muted);
 }
