@@ -112,3 +112,17 @@ def test_history_for_one_concept():
     history = client.get(f"/students/{sid}/concept-history", params={"concept_code": code}).json()
     assert [h["concept_code"] for h in history] == [code]
     assert history[0]["skill_code"] == _skill_code(code)
+
+
+@pytest.mark.skipif(not SAMPLE, reason="run `python -m agentic_lab fill-demo` first")
+def test_each_concept_carries_its_standard_text_and_parts():
+    """concept_description is the text the concept's standards share; parts are the standards with a
+    specific sub-expectation, in code order. Both match the standard table."""
+    for row in SAMPLE:
+        data = client.get(f"/students/{row['student_id']}/concepts").json()
+        for c in data["concepts"]:
+            stds = db.query("""SELECT code, description, NULLIF(TRIM(sub_expectation), '') AS detail
+                               FROM standard WHERE code = %s OR code LIKE %s ORDER BY code""",
+                            (c["concept_code"], c["concept_code"] + ".%"))
+            assert c["concept_description"] == min(s["description"] for s in stds)
+            assert c["parts"] == [{"code": s["code"], "detail": s["detail"]} for s in stds if s["detail"]]
