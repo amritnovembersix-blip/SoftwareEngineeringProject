@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import SkillHistory from "../../components/SkillHistory.jsx";
 import { Legend } from "../../components/charts.jsx";
-import { EmptyState, LEVEL_HELP, PageGuide, Segmented, Status, StudentLink, gradeOf } from "../../components/ui.jsx";
+import { EmptyState, LEVEL_HELP, PageGuide, Segmented, Status, StudentLink, classPath, gradeOf } from "../../components/ui.jsx";
 import { strandsOf, summarizeConcepts } from "./summarize.js";
 
 const MAX_COLUMNS = 24;
@@ -50,6 +52,7 @@ export default function SkillsGridTab({ ctx }) {
   const [strand, setStrand] = useState("all");
   const [onlyGaps, setOnlyGaps] = useState(true);
   const [showAll, setShowAll] = useState(false);
+  const [picked, setPicked] = useState(null); // { studentId, concept }: the square clicked
 
   const summary = useMemo(
     () => (concepts.byStudent ? summarizeConcepts(concepts.byStudent) : null),
@@ -121,7 +124,18 @@ export default function SkillsGridTab({ ctx }) {
             </span>
           </div>
           <Legend legend={LEGEND} />
-          <p className="small muted">Hover over a column name or a square for details. Click a student to open their page.</p>
+          <p className="small muted">
+            Click a square to see that student's level on each assignment, a skill name to see the whole class on it,
+            or a student to open their page.
+          </p>
+          {picked && (
+            <SkillHistory
+              classroomId={classroomId}
+              studentId={picked.studentId}
+              concept={picked.concept}
+              onClose={() => setPicked(null)}
+            />
+          )}
 
           {columns.length === 0 ? (
             <p className="notice">No skills match. Try "Every skill" or another area.</p>
@@ -133,7 +147,9 @@ export default function SkillsGridTab({ ctx }) {
                     <th className="sticky-col">Student</th>
                     {shown.map((c) => (
                       <th key={c.concept_code} className="rot" title={columnTitle(c)}>
-                        <span>{shortLabel(c)}</span>
+                        <Link to={classPath(classroomId, `skills/${encodeURIComponent(c.concept_code)}`)}>
+                          <span>{shortLabel(c)}</span>
+                        </Link>
                       </th>
                     ))}
                   </tr>
@@ -162,7 +178,15 @@ export default function SkillsGridTab({ ctx }) {
                               cell.status === "needs_attention" ? " · struggling" : ""
                             }`}
                           >
-                            {SHORT[lvl] ?? lvl}
+                            <button
+                              type="button"
+                              className="cell-button"
+                              aria-label={`${columnLabel(c)}: ${cell.level_label}, student ${r.id.slice(0, 8)}`}
+                              aria-pressed={picked?.studentId === r.id && picked?.concept.concept_code === c.concept_code}
+                              onClick={() => setPicked({ studentId: r.id, concept: c })}
+                            >
+                              {SHORT[lvl] ?? lvl}
+                            </button>
                           </td>
                         );
                       })}

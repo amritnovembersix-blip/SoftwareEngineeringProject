@@ -297,6 +297,7 @@ export default function FindingsTab({ findings, canRespond = false, onAnswered }
   const current = assignments.find((a) => a.id === assignment);
   const [confidence, setConfidence] = useState("");
   const [sortBy, setSortBy] = useState("confidence");
+  const openSkill = params.get("skill"); // from the skill grid or a skill page: open this skill only
 
   if (!findings?.length) {
     return <EmptyState title="Nothing flagged">The AI didn't flag anything in this student's reviewed work.</EmptyState>;
@@ -370,7 +371,7 @@ export default function FindingsTab({ findings, canRespond = false, onAnswered }
         <FindingGroup
           key={g.name}
           group={g}
-          open={groups.length === 1}
+          open={openSkill ? g.name === openSkill : groups.length === 1}
           canRespond={canRespond}
           onAnswered={onAnswered}
           showAssignment={assignment === "all"}

@@ -5,6 +5,7 @@ import { DataSourceBanner, Status, TabNav, classPath } from "../components/ui.js
 import StudentsPage from "./StudentsPage.jsx";
 import OverviewTab from "./class/OverviewTab.jsx";
 import SkillsGridTab from "./class/SkillsGridTab.jsx";
+import SkillPage from "./class/SkillPage.jsx";
 import TermTab from "./class/TermTab.jsx";
 import PeerPairsTab from "./class/PeerPairsTab.jsx";
 import ByAssignmentTab from "./class/ByAssignmentTab.jsx";
@@ -117,6 +118,7 @@ export default function ClassPage() {
               <Route path="students" element={<StudentsPage />} />
               <Route path="assignments" element={<ByAssignmentTab ctx={ctx} />} />
               <Route path="skills" element={<SkillsGridTab ctx={ctx} />} />
+              <Route path="skills/:conceptCode" element={<SkillPage ctx={ctx} />} />
               <Route path="term" element={<TermTab ctx={ctx} />} />
               <Route path="pairs" element={<PeerPairsTab ctx={ctx} />} />
               <Route path="meetings" element={<MeetingsTab ctx={ctx} />} />

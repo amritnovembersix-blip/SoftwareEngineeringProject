@@ -1840,3 +1840,40 @@ a.btn {
   cursor: pointer;
   color: var(--muted);
 }
+
+/* Skill grid drill-down: clickable squares, the history panel, the per-skill page. */
+.cell-button {
+  all: unset;
+  display: block;
+  width: 100%;
+  height: 100%;
+  line-height: 28px;
+  text-align: center;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.cell-button:focus-visible,
+.cell-button[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.skill-grid th.rot a {
+  color: inherit;
+  text-decoration: none;
+}
+.skill-grid th.rot a:hover span {
+  text-decoration: underline;
+}
+.skill-history {
+  margin: 8px 0;
+}
+.skill-matrix td {
+  white-space: nowrap;
+}
+.skill-matrix thead th {
+  white-space: normal;
+  min-width: 110px;
+  max-width: 160px;
+  vertical-align: bottom;
+  line-height: 1.25;
+}
