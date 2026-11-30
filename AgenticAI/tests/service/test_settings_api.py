@@ -20,7 +20,8 @@ def test_get_lists_every_key_as_defaults(client):
     assert [x["key"] for x in rows] == ["mc_finding_min_picks", "root_cause_enabled",
                                         "notable_strengths_enabled", "extension_check_enabled",
                                         "attention_hits", "attention_window", "secure_hits", "secure_window",
-                                        "trend_window", "review_flip_rate", "group_min_size", "max_tutees"]
+                                        "trend_window", "review_flip_rate", "group_min_size", "max_tutees",
+                                        "tutor_hits", "max_pairs_per_student"]
     assert {x["source"] for x in rows} == {"default"}
     first = rows[0]
     assert first["value"] == 2 and first["description"]

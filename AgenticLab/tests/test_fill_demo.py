@@ -46,6 +46,26 @@ def test_students_differ_and_some_have_strengths(results):
     assert any(v.notable_strength for r in results for v in r.verdicts)
 
 
+def test_finding_text_varies_by_assignment(results):
+    """Team issue #41: every assignment showed the same three texts, so switching assignments looked broken."""
+    reasons_by_skill = {}
+    for r in results:
+        for f in r.findings:
+            reasons_by_skill.setdefault((r.submission_ref.user_id, f.standard_code), set()).update(f.reasons)
+    repeated = [rs for rs in reasons_by_skill.values() if len(rs) > 1]
+    assert repeated, "a skill flagged on several assignments should read differently on each"
+    titles = {r.submission_ref.assignment_id: r for r in results}
+    assert len({f.summary for r in titles.values() for f in r.findings}) > 3
+
+
+def test_some_grade_3_to_5_roots_need_support(results):
+    """Team issue #41: with every root at Approaching, no grade 3-5 skill could need attention."""
+    deep = {r.submission_ref.user_id for r in results for f in r.findings
+            if int(f.standard_code.split(".")[0].split("-")[0]) <= 5 and f.support_level in ("developing", "beginning")}
+    students = {r.submission_ref.user_id for r in results}
+    assert 2 <= len(deep) <= len(students) // 2
+
+
 @pytest.mark.db
 def test_fill_gives_the_team_rows_in_every_view():
     import psycopg

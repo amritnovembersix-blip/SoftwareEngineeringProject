@@ -10,8 +10,9 @@ CONFIG = Path(__file__).resolve().parents[2] / "config"
 T0 = datetime(2026, 10, 29, tzinfo=timezone.utc)
 
 
-ANALYTICS = {"attention_hits": 2, "attention_window": 3, "secure_hits": 3, "secure_window": 4,
-             "trend_window": 3, "review_flip_rate": 0.10, "group_min_size": 2, "max_tutees": 2}
+ANALYTICS = {"attention_hits": 2, "attention_window": 3, "secure_hits": 2, "secure_window": 3,
+             "trend_window": 3, "review_flip_rate": 0.10, "group_min_size": 2, "max_tutees": 2,
+             "tutor_hits": 3, "max_pairs_per_student": 5}
 
 
 def _defs():
@@ -121,7 +122,8 @@ def test_validate_all_defaults_are_clean():
     assert validate_all(defs, effective(defs, [])) == []
 
 
-@pytest.mark.parametrize("hits,window", [("attention_hits", "attention_window"), ("secure_hits", "secure_window")])
+@pytest.mark.parametrize("hits,window", [("attention_hits", "attention_window"), ("secure_hits", "secure_window"),
+                                                ("tutor_hits", "secure_window")])
 def test_validate_all_hits_larger_than_window(hits, window):
     defs = _defs()
     eff = effective(defs, [])

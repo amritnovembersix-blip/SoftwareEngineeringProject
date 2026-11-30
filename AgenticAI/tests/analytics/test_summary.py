@@ -1,3 +1,4 @@
+from dataclasses import replace
 import random
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -12,7 +13,8 @@ from agentic.analytics.summary import (ClassWeek, Gap, PairSuggestion, ReteachGr
 
 CHI = ZoneInfo("America/Chicago")
 S = AnalyticsSettings(attention_hits=2, attention_window=3, secure_hits=3, secure_window=4,
-                      trend_window=3, review_flip_rate=0.10, group_min_size=2, max_tutees=2)
+                      trend_window=3, review_flip_rate=0.10, group_min_size=2, max_tutees=2,
+                      tutor_hits=1, max_pairs_per_student=5)
 C = "9-10.W.3.A"
 
 
@@ -21,8 +23,8 @@ def pt(student, concept, sub, due, level, strength=False, conditions=()):
                          tuple(conditions))
 
 
-def st(student, concept, status, level=2, classroom="c1"):
-    return ConceptStatus(student, classroom, concept, status, level, "2/3", (level,), "steady")
+def st(student, concept, status, level=2, classroom="c1", points=None):
+    return ConceptStatus(student, classroom, concept, status, level, "2/3", points or (level,), "steady")
 
 
 def test_week_start_boundaries_in_chicago():
@@ -160,6 +162,33 @@ def test_suggest_pairs_multiple_tutors_spill_over():
                 + [st(x, C, "needs_attention") for x in ("n1", "n2", "n3")])
     assert [(p.tutor_id, p.tutee_id) for p in suggest_pairs(statuses, S)] == [
         ("t1", "n1"), ("t1", "n2"), ("t2", "n3")]
+
+
+def test_a_tutor_must_have_met_the_skill_on_tutor_hits_recent_pieces():
+    strict = replace(S, secure_window=3, tutor_hits=3)
+    statuses = [st("t_mostly", C, "secure", 0, points=(2, 1, 0, 0)),
+                st("t_always", C, "secure", 0, points=(2, 0, 0, 0)),
+                st("n1", C, "needs_attention")]
+    assert suggest_pairs(statuses, strict) == [PairSuggestion(C, "t_always", "n1")]
+
+
+def test_a_student_is_in_at_most_max_pairs_per_student():
+    concepts = [f"9-10.W.{i}.A" for i in range(1, 8)]
+    statuses = [st("tutor", c, "secure", 0) for c in concepts]
+    statuses += [st(f"n{i}", c, "needs_attention") for i, c in enumerate(concepts)]
+    statuses += [st("needy", c, "needs_attention") for c in concepts]
+    statuses += [st(f"t{i}", c, "secure", 0) for i, c in enumerate(concepts)]
+    pairs = suggest_pairs(statuses, replace(S, max_pairs_per_student=5))
+    for student in ("tutor", "needy"):
+        assert sum(student in (p.tutor_id, p.tutee_id) for p in pairs) <= 5
+    assert sum(p.tutee_id == "needy" for p in pairs) == 5
+
+
+def test_skills_with_the_most_students_needing_help_are_paired_first():
+    statuses = [st("t", "3.L.1.A", "secure", 0), st("a", "3.L.1.A", "needs_attention"),
+                st("t", C, "secure", 0), st("b", C, "needs_attention"), st("c", C, "needs_attention")]
+    pairs = suggest_pairs(statuses, replace(S, max_pairs_per_student=2))
+    assert [p.concept_code for p in pairs] == [C, C]
 
 
 def test_suggest_pairs_per_concept():

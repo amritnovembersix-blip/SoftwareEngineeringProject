@@ -56,20 +56,28 @@ def test_needs_attention_boundary():
     assert st([2, 0, 0, 2]).status != "needs_attention"  # only last 3 count: 0,0,2
 
 
-def test_secure_needs_strength():
-    assert st([0, 0, 0, 0]).status == "emerging"
-    r = st([0, 0, 0, 0], strengths=(2,))
+def test_secure_does_not_need_a_strength():
+    # Team issue #41: "Emerging" next to a "Meets" level read as a contradiction. A strength note is
+    # shown separately; it no longer gates secure.
+    r = st([0, 0, 0, 0])
     assert r.status == "secure" and r.basis == "4/4"
 
 
 def test_secure_boundary():
-    assert st([1, 0, 0, 0], strengths=(1,)).status == "secure"
-    assert st([1, 1, 0, 0], strengths=(1,)).status == "emerging"
+    assert st([1, 0, 0, 0]).status == "secure"
+    assert st([1, 1, 0, 0]).status == "emerging"
 
 
 def test_secure_window_longer_than_points():
-    r = st([0, 0, 0], strengths=(0,))
+    r = st([0, 0, 0])
     assert r.status == "secure" and r.basis == "3/3"
+
+
+def test_default_secure_rule_is_meets_on_2_of_the_last_3():
+    two_of_three = replace(S, secure_hits=2, secure_window=3)
+    assert st([2, 1, 0, 0], two_of_three).status == "secure"
+    assert st([0, 0, 1, 0], two_of_three).status == "secure"
+    assert st([0, 0, 1, 1], two_of_three).status == "emerging"
 
 
 def test_emerging_basis():
@@ -102,8 +110,8 @@ def test_trend_run_must_agree_with_mean():
     assert st([0, 0, 3, 3, 2, 1]).trend == "steady"
 
 
-def test_one_zero_point_with_strength_and_secure_hits_one_is_secure():
-    assert st([0], replace(S, secure_hits=1), strengths=(0,)).status == "secure"
+def test_one_zero_point_and_secure_hits_one_is_secure():
+    assert st([0], replace(S, secure_hits=1)).status == "secure"
 
 
 def test_higher_flip_rate_needs_longer_run():

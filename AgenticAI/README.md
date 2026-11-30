@@ -197,8 +197,9 @@ rests on a count string such as `"2/3"`, not a percentage.
   `run.py` has `analyze_classroom` and `analyze_student`.
 
 **Settings** (teacher/admin, `config/review-settings.toml` defaults plus Postgres overrides, same API as the other
-settings): `attention_hits` 2, `attention_window` 3, `secure_hits` 3, `secure_window` 4, `trend_window` 3,
-`review_flip_rate` 0.10 (a float, 0.01 to 0.35), `group_min_size` 2, `max_tutees` 2. `PUT /settings/{key}` also
+settings): `attention_hits` 2, `attention_window` 3, `secure_hits` 2, `secure_window` 3, `trend_window` 3,
+`review_flip_rate` 0.10 (a float, 0.01 to 0.35), `group_min_size` 2, `max_tutees` 2, `tutor_hits` 3 (a tutor met the skill on this many of the last `secure_window`),
+`max_pairs_per_student` 5 (as tutor or tutee, across skills). `PUT /settings/{key}` also
 checks keys against each other.
 
 **Storage (migration `V8`).** Append-only snapshots, one set per analysis under its own `review_run`
@@ -250,14 +251,14 @@ docker compose up --exit-code-from flyway flyway
 | Command | Purpose | Example |
 |---|---|---|
 | `review` | Review one student's essay (student hash prefix; MVP). With `--course`: one v2 review (see below) | `review 1a2b --strategy full --persist` |
-| `load-standards` | Embed and load the standards spreadsheet into Postgres | `load-standards` (or `--file <xlsx>`) |
+| `load-standards` | Embed and load the standards spreadsheet into Postgres | `load-standards` (or `--file <xlsx>`); `--reference` loads the full state corpus into `standard_reference` (no embeddings, no key) |
 | `seed-demo` | Seed the demo teacher, classroom, students, enrollments and assignment (no reviews) | `seed-demo --classroom 1.01` |
 | `reset-reviews` | DEV/DEMO only: delete one classroom's review results so it can be reviewed again (keeps standards, classroom, students) | `reset-reviews --classroom 1.01` |
 | `analyze` | Trend analysis from the saved reviews: concept statuses, top gaps, reteach groups, pair suggestions. `--as-of` is the end of that day (America/Chicago); `--no-save` writes no snapshots | `analyze --classroom 1.01 --as-of 2026-11-01 --no-save` |
 
 `generate-essays` and `evaluate` are lab commands: `python -m agentic_lab ...` (see `agentic_lab/README.md`).
 
-`load-standards` defaults to `STANDARDS_FILE=standards/mls-ela-reviewable-v2.xlsx`, the v2 catalog (grades 3-12). The v2 pipeline needs it loaded; the MVP runs used `standards/mls-ela-writing-v1.xlsx` (the original corpus minus the non-writing strands). The full original corpus is `standards/curr-mls-standards-ela-2-12-sboe-2016.xlsx`. `standards_at_grade` is not strand-filtered, so every standard in the loaded file's grade band is reviewed. Loading a different file replaces the table's contents.
+`load-standards` defaults to `STANDARDS_FILE=standards/mls-ela-reviewable-v2.xlsx`, the v2 catalog (grades 3-12). The v2 pipeline needs it loaded; the MVP runs used `standards/mls-ela-writing-v1.xlsx` (the original corpus minus the non-writing strands). The full original corpus is `standards/curr-mls-standards-ela-2-12-sboe-2016.xlsx`; `load-standards --reference` loads all 539 rows into `standard_reference` (migration `V11`) for people to look up, and the view `standard_catalog` adds `reviewable` (the code is in `standard`). `standards_at_grade` is not strand-filtered, so every standard in the loaded file's grade band is reviewed. Loading a different file replaces the table's contents.
 
 Other flags: `review --classroom`, `--no-verify`, `--strands`, `--assignment-context on|off`.
 

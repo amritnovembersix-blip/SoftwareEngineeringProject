@@ -29,6 +29,20 @@ _CONFIDENCE = {1: 0.62, 2: 0.74, 3: 0.86}
 _LEVEL_NAME = {1: "Approaching", 2: "Developing", 3: "Beginning"}
 _OBSERVATION_LEVEL = {"essay": "paragraph", "paragraph": "paragraph", "short_answer": "answer",
                       "multiple_choice": "item"}
+# Demo reasons (no student text, at most 12 words with the "Demo data:" label), picked per assignment
+# so a skill flagged on several assignments reads differently on each.
+_REASONS = {
+    "W": ("Ideas need more supporting detail", "Paragraph drifts away from its main claim",
+          "Transitions between ideas are missing or unclear", "Conclusion does not follow from the argument",
+          "Evidence is listed without explaining how it helps", "Revision would tighten repeated points"),
+    "L": ("Sentence boundaries run together in places", "Verb tense shifts without a reason",
+          "Commas missing after introductory phrases", "Word choice is vague or repeated",
+          "Pronoun references are unclear", "Subject and verb do not agree in places"),
+    "R": ("Claim about the text lacks a supporting detail", "Retells events instead of the central idea",
+          "Inference is stated without text evidence", "Names the author's purpose without explaining it",
+          "Analysis stops at what happens, not why", "Quotes are dropped in without comment"),
+}
+_ROOT_SHARE = 4  # about one student in four has a root gap as deep as the grade-level growth area
 
 
 def _pick(key: str, n: int) -> int:
@@ -45,6 +59,29 @@ def _root_of(code: str, planted: set[str], families: dict[str, SkillFamily]) -> 
     return min(roots, key=lambda c: (grade_key(c), c)) if roots else None
 
 
+def _reason(code: str, assignment_id: str, student: str) -> str:
+    strand = code.split(".")[1]
+    bank = _REASONS["R" if strand in ("RL", "RI", "R") else strand if strand in _REASONS else "W"]
+    return f"Demo data: {bank[_pick(assignment_id + code + student, len(bank))]}"
+
+
+def _deepen_roots(planted: dict[str, int], student: str, families: dict[str, SkillFamily]) -> dict[str, int]:
+    """For some students, a grade 3-5 planted standard takes the support level of a grade 6+ growth area in
+    the same skill family on the same work, so the root shows as clearly as what it causes (team issue #41:
+    every root was Approaching, so no grade 3-5 skill could need attention)."""
+    if _pick(student + "root", _ROOT_SHARE) != 0:
+        return planted
+    out = dict(planted)
+    for code in planted:
+        if grade_key(code) > 5:
+            continue
+        upper = [planted[c] for fam in families.values() if code in fam.codes
+                 for c in fam.codes if c in planted and grade_key(c) >= 6]
+        if upper:
+            out[code] = max(out[code], max(upper))
+    return out
+
+
 def demo_results(data_dir: Path, version: str, through_week: int, families: dict[str, SkillFamily],
                  conditions: dict[str, list[str]]) -> Iterator[ReviewResult]:
     """One saved-review result per submission that has an answer-key row, up to `through_week`."""
@@ -59,7 +96,7 @@ def demo_results(data_dir: Path, version: str, through_week: int, families: dict
         evidenced = sorted(evidenced_standards(a, own, twin))
         submitted = {r.submission_id: r.submitted_at for r in cd.submissions(a.id)}
         for row in own:
-            planted = {w.standard: w.level for w in row.weaknesses}
+            planted = _deepen_roots({w.standard: w.level for w in row.weaknesses}, row.student_hash, families)
             shown = {c for c in evidenced if c in planted}
             verdicts, observations, findings, links = [], [], [], []
             for i, code in enumerate(sorted(shown)):
@@ -69,13 +106,13 @@ def demo_results(data_dir: Path, version: str, through_week: int, families: dict
                 choices = conditions.get(".".join(code.split(".")[1:4]), [])
                 verdicts.append(Verdict(standard_code=code, verdict="growth_area", support_level=support,
                                         segments=[segment], confidence=_CONFIDENCE[level], reviewer=REVIEWER))
-                reason = f"Demo data: planted at the {_LEVEL_NAME[level]} level"
+                reason = _reason(code, a.id, row.student_hash)
                 observations.append(Observation(standard_code=code, paragraph=segment, reason=reason,
                                                 severity=support, level=_OBSERVATION_LEVEL[a.type]))
                 findings.append(Finding(
                     standard_code=code, concept=concept_of(code), description="", paragraphs=[segment],
                     reasons=[reason], observation_count=1, severity=support, support_level=support,
-                    summary=f"Demo data, not a real review: a planted {_LEVEL_NAME[level]} growth area.",
+                    summary=f"Demo data, not a real review: {_LEVEL_NAME[level]} growth area on {a.title}.",
                     confidence=_CONFIDENCE[level], pattern="consistent" if level >= 2 else "occasional",
                     skill_state="missing" if level == 3 else "misapplied",
                     condition=choices[_pick(row.student_hash + code, len(choices))] if choices else None))

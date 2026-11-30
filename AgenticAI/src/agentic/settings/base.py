@@ -69,7 +69,8 @@ def validate(defn: SettingDef, value: object) -> object:
 
 
 # Cross-key rules: (hits, window). A count of hits cannot exceed the window it is counted in.
-_HITS_WITHIN_WINDOW = (("attention_hits", "attention_window"), ("secure_hits", "secure_window"))
+_HITS_WITHIN_WINDOW = (("attention_hits", "attention_window"), ("secure_hits", "secure_window"),
+                       ("tutor_hits", "secure_window"))
 
 
 def validate_all(defs: dict[str, SettingDef], effective: dict) -> list[str]:
