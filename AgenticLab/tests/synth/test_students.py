@@ -246,3 +246,17 @@ def test_real_plan_loads():
     assert [(i.id, i.week, i.kind, i.rate) for i in plan.interventions] == [
         ("iv1", 4, "class_lesson", 2), ("iv2", 4, "individual", 1), ("iv3", 8, "small_group", 1)]
     assert [i.assignment.id for i in plan.interventions if i.assignment] == ["ela9v2-i01", "ela9v2-i02"]
+
+
+def test_build_course_picks_quirks_the_record_lets_paragraphs_and_essays_show(tmp_path):
+    """Quirks were drawn from every reviewable code, which planted faults no paragraph could show (2026-11-27)."""
+    from agentic.standards.visibility import load_visibility
+    vis = load_visibility(REVIEWABILITY_CSV)
+    data = _data_dir(tmp_path)
+    build_course(_plan(), data, 2027)
+    quirks = {q.standard for k in _keys(data, "0.95-control") for q in k.quirks}
+    assert quirks
+    for code in quirks:
+        v = vis[code]
+        assert v.plant and v.shows("paragraph") and v.shows("essay"), code
+        assert not v.rules & {"assignment", "course_grade"}, code

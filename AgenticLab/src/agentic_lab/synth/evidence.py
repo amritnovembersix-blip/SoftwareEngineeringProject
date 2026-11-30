@@ -4,6 +4,8 @@ import random
 from collections.abc import Mapping
 
 from agentic.coursedata import AssignmentFile, ItemAnswer
+from agentic.review.v2.scope import group_of
+from agentic.standards.visibility import Visibility
 from agentic_lab.answer_key import FidelityRow
 from agentic_lab.synth.families import grade_key
 
@@ -17,8 +19,8 @@ def _strand(code: str) -> str:
     return code.split(".")[1]
 
 
-def evidenced(assignment: AssignmentFile, module_strand: str, levels: dict[str, int]) -> dict[str, int]:
-    """The subset of levels (code -> level) this submission can evidence."""
+def _module_and_items(assignment: AssignmentFile, module_strand: str, levels: dict[str, int]) -> dict[str, int]:
+    """The module rule (RL vs RI) and, for short answers and multiple choice, the item rule."""
     if assignment.type in ("essay", "paragraph"):
         return {c: lv for c, lv in levels.items()
                 if not (_strand(c) in ("RL", "RI") and 6 <= grade_key(c) <= 10 and _strand(c) != module_strand)}
@@ -29,6 +31,37 @@ def evidenced(assignment: AssignmentFile, module_strand: str, levels: dict[str, 
                 or (_strand(c) == "R" and 3 <= grade_key(c) <= 5)}
     item_codes |= {ch.standard for i in assignment.items for ch in i.choices if ch.standard}
     return {c: lv for c, lv in levels.items() if c in item_codes}
+
+
+def _called_for(assignment: AssignmentFile) -> set[str]:
+    """The groups (`W.2.A`, any grade) the assignment's targets and items name."""
+    return {group_of(c) for c in [*assignment.targets, *(i.standard for i in assignment.items)]}
+
+
+def evidenced(assignment: AssignmentFile, module_strand: str, levels: dict[str, int], *,
+              vis: Mapping[str, Visibility] | None) -> dict[str, int]:
+    """The subset of levels (code -> level) this submission can evidence, so the faults it is written with.
+
+    With `vis` (the visibility record), a code must also be plantable and shown by the assignment's type; a
+    `course_grade` code is never planted, and an `assignment` code only when a target or item names its group
+    (2026-11-27). `vis=None` applies only the module and item rules."""
+    ev = _module_and_items(assignment, module_strand, levels)
+    if vis is None:
+        return ev
+    called = _called_for(assignment)
+
+    def keep(code: str) -> bool:
+        v = vis.get(code)
+        return (v is not None and v.plant and v.shows(assignment.type) and "course_grade" not in v.rules
+                and ("assignment" not in v.rules or group_of(code) in called))
+    return {c: lv for c, lv in ev.items() if keep(c)}
+
+
+def key_codes(assignment: AssignmentFile, module_strand: str, levels: dict[str, int], *,
+              vis: Mapping[str, Visibility] | None) -> dict[str, int]:
+    """What the answer key lists: exactly what the submission is written with (`evidenced`). The record keeps
+    invisible faults out of both, so the key needs no exclusions and no `AnyOf` slots of its own."""
+    return evidenced(assignment, module_strand, levels, vis=vis)
 
 
 def choose_answers(assignment: AssignmentFile, levels: dict[str, int], rng: random.Random) -> list[ItemAnswer]:

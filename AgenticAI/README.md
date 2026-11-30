@@ -65,7 +65,8 @@ fetch -> route by type -> multiple choice -> mc_lookup (no LLM) ----------------
 - **Root cause** (`review/v2/root_cause.py`): one call, only when a grade 6+ growth area and a grade 3-5 growth
   area share a cited segment. It links them (`finding_link`) and adds `condition`, `pattern` and `skill_state`.
   Links to findings that do not exist or do not share a segment are dropped.
-- **Limits:** observation reasons 12 words or fewer; finding summaries, strength notes and link rationales 40
+- **Limits:** observation reasons at most the profile's `reason_words` (12 by default, never more than 20, the
+  database's ceiling since V10); finding summaries, strength notes and link rationales 40
   or fewer. Over-long text is dropped (recorded in `dropped`), never truncated into the database.
 
 ### Profiles and cost
@@ -77,19 +78,29 @@ fetch -> route by type -> multiple choice -> mc_lookup (no LLM) ----------------
 | `graded` | `3-language`, `3-writing`, `3-reading`, likewise for grades 4 and 5, then `6+-writing`, `6+-reading` | 3-5 reviewed per grade and strand at low reasoning with `per_standard.v2` (a higher evidence bar; `full` and `lean` stay on v1); 6+ by downward search at high reasoning, one call per round (course grade 9: 9 + 2 reviewers, plus root cause) |
 | `full` | `3-5-language`, `3-5-writing`, `3-5-reading`, `6+-writing`, `6+-reading` | 5 reviewers, plus root cause, plus Jev: up to 7 |
 | `lean` | `3-5-all`, `6+-all` | 2 reviewers: 2 to 4 |
-| `supervised` | `graded`'s reviewers with the prompt audit's prompts (`per_standard.v5`, `progression.v5` and `conditions.v3`; see below), plus a planner, a critic and an arbiter | `graded`'s calls, minus the reviewers the planner skips, plus one critic and one arbiter call per written submission (high reasoning) and one planner call per assignment (low reasoning, cached) |
+| `supervised` | `graded`'s reviewers with the prompt audit's prompts (`per_standard.v6`, `progression.v6`, `conditions.v3` and `exclude_by_type`; see below), plus a planner, a critic and an arbiter | `graded`'s calls, minus the reviewers the planner skips, plus one critic and one arbiter call per written submission (high reasoning) and one planner call per assignment (low reasoning, cached) |
 
 **The supervised profile's reviewers** (`docs/superpowers/specs/2026-11-18-reviewer-fixes-design.md`) differ from
-`graded`'s in three ways:
+`graded`'s in these ways:
 - The grade 3-5 language reviewers stay one per grade. A single `3-5-language` reviewer that filed each error under
   its lowest grade (`per_standard.v4`) was tried and undone: it lost grade 5 language recall
   (`docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md`).
-- `progression.v5`: a failed grade 6+ step lists the lines it falls short of (`short_of`); only those become growth
+- `progression.v5`+: a failed grade 6+ step lists the lines it falls short of (`short_of`); only those become growth
   areas, the other lines at that step meet. A reply with no valid `short_of` flags every line (drop `no_short_of`).
 - Both prompts define the support levels (approaching: one slip; developing: a repeated pattern; beginning: mostly
   absent or wrong) and keep the callout that work may meet a standard.
 - `conditions = "conditions.v3"`: conditions written against each concept, shown as context, with `3-5:` and `6+:`
   keys for concepts that change meaning at grade 6 (v3 drops "titles of works" from L.1.B).
+- `v6` prompts show each standard's concept and full MLS text, and say whether the work is a single draft (paragraph,
+  short answer) or a final revised version (essay).
+- `exclude_by_type`: paragraphs and short answers are never judged on Revise and Edit (`6+:W.3.A`, `3-5:W.1.C`)
+  or on the grade 3-5 standards that need more than one paragraph (single codes such as `5.W.2.A.g`; a key is a
+  concept or one code); those standards are recorded `not_evident` by `scope` and never sent to a reviewer
+  (`docs/superpowers/specs/2026-11-22-reviewer-fixes-phase3-design.md`). The lab's answer key uses the same list.
+- `reason_words` (any profile, default 12): the most words a reviewer's reason may have, from 1 to 20 (the
+  observation table's CHECK, V10). A longer reason is dropped with its verdict. A value other than 12 needs `v7`
+  prompts (`per_standard.v7`, `progression.v7`), which state the limit as `$reason_words`; loading refuses older
+  prompts, which say 12. Changing it needs no migration.
 
 **The supervised profile** (`docs/superpowers/specs/2026-11-17-review-supervisor-design.md`) adds three checking
 steps to `graded`, to cut false flags:
@@ -101,12 +112,16 @@ steps to `graded`, to cut false flags:
 - **Critic** (after `merge`): keeps or drops each growth area against its cited segments; a drop becomes `meets`
   or `not_evident`. Up to `critic_max_items` (60) per submission, grade 6+ first; a malformed item is kept unchecked.
 - **Arbiter** (after the critic): clusters growth areas that cite the same segments and keeps one standard per
-  problem; an absorbed growth area becomes `not_evident`. It never clusters two codes on one concept line: across grades
-  that's the progression chain (root cause's job), and at one grade they're separate sibling skills. Up to `arbiter_max_clusters` (15) per submission.
+  problem; an absorbed growth area becomes `not_evident`. It never clusters two codes on one concept line at one grade
+  (separate sibling skills), or across grades at grade 6+ (the progression chain, root cause's job). With
+  `arbiter_cross_grade = true` (set in `supervised`), two grade 3-5 codes on one line at different grades may share a
+  cluster: when the arbiter judges them one problem, the highest grade is kept, which code enforces
+  (`docs/superpowers/specs/2026-11-28-one-finding-per-problem-design.md`). Up to `arbiter_max_clusters` (15) per
+  submission.
 
 Each step is one structured call through `ChatModel`, with its rules checked in code; a reply that breaks them
 twice changes nothing. Settings are in `[profiles.supervised.supervisor]`; prompts are `planner.v1`, `critic.v1`
-and `arbiter.v1`. `review` and `evaluate` take `--no-planner`, `--no-critic` and `--no-arbiter`. The trace records
+and `arbiter.v2` (`arbiter.v1` plus the cross-grade rules). `review` and `evaluate` take `--no-planner`, `--no-critic` and `--no-arbiter`. The trace records
 the growth-area codes after each step (`trace.stages`) and every change with its reason (`trace.supervisor`):
 codes, segment numbers and reasons only.
 
@@ -123,7 +138,8 @@ The model's thinking dominates output tokens, so its level is tunable: `default`
 setting), `low`, `medium` or `high`. Precedence: the run (`review --course ... --reasoning <reviewer>=<level>`,
 repeatable; the lab's `evaluate --course` takes the same flag, and the demo's Review one tab a text box), then the
 reviewer's `reasoning` key in `config/bands.toml`, then `LLM_REASONING`, then default. Gemini 3 models take a thinking
-level; earlier ones a token budget (1024, 4096, 16384; see `llm/gemini.py`). `ReviewResult.models` shows
+level; earlier ones a token budget (1024, 4096, 16384; see `llm/gemini.py`). Claude (`LLM_PROVIDER=anthropic`) takes
+the level as its effort, with adaptive thinking (`llm/anthropic.py`). `ReviewResult.models` shows
 `<model>@<level>` for a non-default level, and `usage` records `thinking_tokens` (already part of `output_tokens`).
 The root-cause step and verification use `LLM_REASONING`.
 
@@ -181,8 +197,9 @@ rests on a count string such as `"2/3"`, not a percentage.
   `run.py` has `analyze_classroom` and `analyze_student`.
 
 **Settings** (teacher/admin, `config/review-settings.toml` defaults plus Postgres overrides, same API as the other
-settings): `attention_hits` 2, `attention_window` 3, `secure_hits` 3, `secure_window` 4, `trend_window` 3,
-`review_flip_rate` 0.10 (a float, 0.01 to 0.35), `group_min_size` 2, `max_tutees` 2. `PUT /settings/{key}` also
+settings): `attention_hits` 2, `attention_window` 3, `secure_hits` 2, `secure_window` 3, `trend_window` 3,
+`review_flip_rate` 0.10 (a float, 0.01 to 0.35), `group_min_size` 2, `max_tutees` 2, `tutor_hits` 3 (a tutor met the skill on this many of the last `secure_window`),
+`max_pairs_per_student` 5 (as tutor or tutee, across skills). `PUT /settings/{key}` also
 checks keys against each other.
 
 **Storage (migration `V8`).** Append-only snapshots, one set per analysis under its own `review_run`
@@ -211,6 +228,9 @@ cp .env.example .env
 `.env` is read from this folder, else its parent (the lab keeps one at the repo root). Relative paths in it
 resolve against this folder.
 
+`LLM_PROVIDER` is `gemini` or `anthropic` (Claude, e.g. `LLM_MODEL=claude-haiku-5-5`, with its key in `LLM_API_KEY`).
+Anthropic has no embedding model, so `EMBEDDING_PROVIDER` stays `gemini` either way.
+
 Variables to fill in `.env` (names only): `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY`, `EMBEDDING_PROVIDER`,
 `EMBEDDING_MODEL`, `EMBEDDING_API_KEY`, `EMBEDDING_DIM`, `JEV_API_KEY`, `DATABASE_URL_LOCAL`, plus the optional
 `DECISION_PROVIDER`, `JEV_MODEL`, `JEV_BASE_URL`, `JEV_MISS_THRESHOLD`, `LLM_BASE_URL`, `LLM_RPM`, `LLM_TIMEOUT_S`, `DB_STATEMENT_TIMEOUT_S`, `EMBEDDING_RPM`, `REVIEW_STRATEGY`, `RETRIEVAL_K`, `VERIFY`,
@@ -231,14 +251,14 @@ docker compose up --exit-code-from flyway flyway
 | Command | Purpose | Example |
 |---|---|---|
 | `review` | Review one student's essay (student hash prefix; MVP). With `--course`: one v2 review (see below) | `review 1a2b --strategy full --persist` |
-| `load-standards` | Embed and load the standards spreadsheet into Postgres | `load-standards` (or `--file <xlsx>`) |
+| `load-standards` | Embed and load the standards spreadsheet into Postgres | `load-standards` (or `--file <xlsx>`); `--reference` loads the full state corpus into `standard_reference` (no embeddings, no key) |
 | `seed-demo` | Seed the demo teacher, classroom, students, enrollments and assignment (no reviews) | `seed-demo --classroom 1.01` |
 | `reset-reviews` | DEV/DEMO only: delete one classroom's review results so it can be reviewed again (keeps standards, classroom, students) | `reset-reviews --classroom 1.01` |
 | `analyze` | Trend analysis from the saved reviews: concept statuses, top gaps, reteach groups, pair suggestions. `--as-of` is the end of that day (America/Chicago); `--no-save` writes no snapshots | `analyze --classroom 1.01 --as-of 2026-11-01 --no-save` |
 
 `generate-essays` and `evaluate` are lab commands: `python -m agentic_lab ...` (see `agentic_lab/README.md`).
 
-`load-standards` defaults to `STANDARDS_FILE=standards/mls-ela-reviewable-v2.xlsx`, the v2 catalog (grades 3-12). The v2 pipeline needs it loaded; the MVP runs used `standards/mls-ela-writing-v1.xlsx` (the original corpus minus the non-writing strands). The full original corpus is `standards/curr-mls-standards-ela-2-12-sboe-2016.xlsx`. `standards_at_grade` is not strand-filtered, so every standard in the loaded file's grade band is reviewed. Loading a different file replaces the table's contents.
+`load-standards` defaults to `STANDARDS_FILE=standards/mls-ela-reviewable-v2.xlsx`, the v2 catalog (grades 3-12). The v2 pipeline needs it loaded; the MVP runs used `standards/mls-ela-writing-v1.xlsx` (the original corpus minus the non-writing strands). The full original corpus is `standards/curr-mls-standards-ela-2-12-sboe-2016.xlsx`; `load-standards --reference` loads all 539 rows into `standard_reference` (migration `V11`) for people to look up, and the view `standard_catalog` adds `reviewable` (the code is in `standard`). `standards_at_grade` is not strand-filtered, so every standard in the loaded file's grade band is reviewed. Loading a different file replaces the table's contents.
 
 Other flags: `review --classroom`, `--no-verify`, `--strands`, `--assignment-context on|off`.
 
@@ -320,7 +340,7 @@ docker compose up -d --build agentic                          # container (from 
 | `POST /events/submission-graded` | `X-SASS-Webhook-Secret` = `WEBHOOK_SECRET` | LMS grading webhook. 202 with a `run_id`; the review runs in the background. One run per (submission, attempt): repeats return `duplicate: true`; a failed run can be retried |
 | `GET /runs/{run_id}` | `Bearer AGENTIC_API_TOKEN` | Run status, counts, skips; `paused` is `daily_quota` when the daily budget ran out; `error` is an exception class name only |
 | `GET`/`PUT /review-policy` | bearer | In-memory policy. `on_grade: false` makes the webhook ignore events |
-| `POST /sweeps` | bearer | Review every submission in a course (`{"course_id": ...}`, optional `assignment_id`; no body = every course). 202 + `run_id`; counts on `GET /runs/{id}` update as each review finishes. Already-reviewed attempts are skipped; a sweep of the same scope still running is returned with `duplicate: true`. Backend integration notes: `docs/superpowers/specs/2026-10-14-review-button-demo-design.md` (lab repo) |
+| `POST /sweeps` | bearer | Review every submission in a course (`{"course_id": ...}`, optional `assignment_id` and/or `user_id` for one student; no body = every course). 202 + `run_id`; counts on `GET /runs/{id}` update as each review finishes. Already-reviewed attempts are skipped; a sweep of the same scope still running is returned with `duplicate: true`. Backend integration notes: `docs/superpowers/specs/2026-10-14-review-button-demo-design.md` (lab repo) |
 | `GET /settings`, `PUT /settings/{key}`, `GET /settings/{key}/history` | bearer | Teacher/admin review settings (see Framework v2) |
 | `POST /trend-analyses` | bearer | Trend analysis of a classroom or one student (`{"course_id", "scope", "user_id", "as_of"}`) from the saved reviews. 202 + `run_id` (`GET /runs/{id}`); unknown course or student is a 422. Analyses also run automatically after reviews |
 
@@ -356,5 +376,5 @@ Live tests skip when their key or model is empty (Gemini needs `LLM_API_KEY`+`LL
 ## Privacy
 
 Synthetic data only. SASS never stores essay text. Nothing is persisted but IDs, observations
-(paragraph, standard, reason of at most 12 words), findings and teacher responses. Note that with the
-free-tier Gemini and TypeSafe Jev, essay text is sent to those providers during a review.
+(paragraph, standard, reason of at most the profile's `reason_words`, never more than 20), findings and teacher responses. Note that with the
+free-tier Gemini, Claude and TypeSafe Jev, essay text is sent to the chosen providers during a review.

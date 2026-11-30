@@ -397,10 +397,12 @@ def test_supervised_profile_is_the_reviewer_fixes_profile():
     graded = {r.id: r for r in load_profile(CONFIG, "graded").reviewers}
     for r in sup.reviewers:  # graded's layout and modes; only the prompts change
         assert (r.grades, r.strands, r.mode) == (graded[r.id].grades, graded[r.id].strands, graded[r.id].mode), r.id
-    assert {r.prompt for r in sup.reviewers} == {"per_standard.v5", "progression.v5"}
+    assert {r.prompt for r in sup.reviewers} == {"per_standard.v6", "progression.v6"}
+    single = ("6+:W.3.A", "3-5:W.1.C") + ESSAY_ONLY
+    assert sup.exclude_by_type == {"paragraph": single, "short_answer": single}
     assert sup.conditions == "conditions.v3"
-    assert sup.supervisor == SupervisorSpec(True, True, True, "planner.v1", "critic.v1", "arbiter.v1",
-                                            "low", "high", "high", 60, 15)
+    assert sup.supervisor == SupervisorSpec(True, True, True, "planner.v1", "critic.v1", "arbiter.v2",
+                                            "low", "high", "high", 60, 15, True)
 
 
 def test_per_standard_v4_files_errors_at_the_lowest_grade_and_defines_levels():
@@ -443,14 +445,48 @@ _SUP = {"planner": "true", "critic": "true", "arbiter": "true", "planner_prompt"
 
 
 @pytest.mark.parametrize("key,value", [("critic_reasoning", '"huge"'), ("critic_max_items", "0"),
-                                       ("planner_prompt", '"planner"'), ("arbiter", '"yes"')])
+                                       ("planner_prompt", '"planner"'), ("arbiter", '"yes"'),
+                                       ("arbiter_cross_grade", '"yes"')])
 def test_bad_supervisor_values_are_rejected(tmp_path, key, value):
     cfg, _ = _tuning_copy(tmp_path)
-    table = "\n".join(f"{k} = {value if k == key else v}" for k, v in _SUP.items())
+    table = "\n".join(f"{k} = {value if k == key else v}" for k, v in {**_SUP, key: value}.items())
     (cfg / "bands.toml").write_text("[profiles.x]\n[[profiles.x.reviewers]]\n" + _lines()
                                     + "[profiles.x.supervisor]\n" + table + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match=r"profiles\.x\.supervisor"):
         load_profile(cfg, "x")
+
+
+def _sup_profile(tmp_path, extra=""):
+    cfg, _ = _tuning_copy(tmp_path)
+    table = "\n".join(f"{k} = {v}" for k, v in _SUP.items()) + extra
+    (cfg / "bands.toml").write_text("[profiles.x]\n[[profiles.x.reviewers]]\n" + _lines()
+                                    + "[profiles.x.supervisor]\n" + table + "\n", encoding="utf-8")
+    return load_profile(cfg, "x")
+
+
+def test_cross_grade_is_optional_and_off_by_default(tmp_path):
+    assert _sup_profile(tmp_path).supervisor.arbiter_cross_grade is False
+    on = tmp_path / "on"
+    on.mkdir()
+    assert _sup_profile(on, "\narbiter_cross_grade = true").supervisor.arbiter_cross_grade is True
+
+
+def test_cross_grade_default_keeps_the_hash():
+    from agentic.tuning import _supervisor_canon
+    spec = load_profile(CONFIG, "supervised").supervisor
+    off = dataclasses.replace(spec, arbiter_cross_grade=False)
+    on = dataclasses.replace(spec, arbiter_cross_grade=True)
+    assert "arbiter_cross_grade" not in _supervisor_canon(off)  # false adds nothing: old hashes stay valid
+    assert _supervisor_canon(on)["arbiter_cross_grade"] is True
+
+
+def test_arbiter_v2_is_v1_plus_the_cross_grade_rules():
+    v1 = " ".join(load_prompt(PROMPTS, "arbiter.v1").split())
+    v2 = " ".join(load_prompt(PROMPTS, "arbiter.v2").split())
+    assert "$segments" in v2 and "$clusters" in v2
+    assert "the same error" in v2 and "highest grade" in v2
+    assert all(r in v2 for r in ("Use only codes from that cluster.", "Never quote or copy the student's words."))
+    assert len(v2) > len(v1)
 
 
 from agentic.tuning import prompt_version  # noqa: E402
@@ -498,3 +534,98 @@ def test_conditions_band_key_must_be_3_5_or_6_plus(tmp_path, key):
     (tmp_path / "c.toml").write_text(f'"{key}" = ["a", "b", "c"]\n', encoding="utf-8")
     with pytest.raises(ValueError, match=f"c.toml {key!r}"):
         load_conditions(tmp_path, "c")
+
+
+_BASE = ('[profiles.p]\n[[profiles.p.reviewers]]\nid = "r"\ngrades = [3, 3]\nstrands = ["L"]\n'
+         'mode = "per_standard"\nprompt = "per_standard.v1"\n')
+
+
+def test_exclude_by_type_loads_and_validates(tmp_path):
+    (tmp_path / "bands.toml").write_text(_BASE + '[profiles.p.exclude_by_type]\nparagraph = ["6+:W.3.A"]\n',
+                                         encoding="utf-8")
+    assert load_profile(tmp_path, "p").exclude_by_type == {"paragraph": ("6+:W.3.A",)}
+    (tmp_path / "bands.toml").write_text(_BASE + '[profiles.p.exclude_by_type]\nparagraph = ["5.W.2.A.g", "W.1.C"]\n',
+                                         encoding="utf-8")
+    assert load_profile(tmp_path, "p").exclude_by_type == {"paragraph": ("5.W.2.A.g", "W.1.C")}  # one code
+    for bad in ('poem = ["W.3.A"]', 'paragraph = ["7:W.3.A"]', 'paragraph = "W.3.A"', 'paragraph = ["5.W.2.A.G"]'):
+        (tmp_path / "bands.toml").write_text(_BASE + f"[profiles.p.exclude_by_type]\n{bad}\n", encoding="utf-8")
+        with pytest.raises(ValueError, match="exclude_by_type"):
+            load_profile(tmp_path, "p")
+
+
+# Standards that need more than one paragraph: never judged on paragraphs or short answers (2026-11-23)
+ESSAY_ONLY = ("3.W.1.B.a", "4.W.1.B.a", "5.W.1.B.a", "4.W.2.A.a", "5.W.2.A.a", "4.W.2.A.g", "5.W.2.A.g",
+              "4.W.2.B.a", "5.W.2.B.a", "4.W.2.B.b", "5.W.2.B.b", "4.W.2.B.g", "5.W.2.B.h")
+
+
+def test_exclude_by_type_enters_the_hash_only_when_set():
+    from dataclasses import replace
+    p = load_profile(CONFIG, "graded")
+    c = load_conditions(CONFIG)
+    assert p.exclude_by_type == {}
+    assert tuning_hash(p, c, {}) != tuning_hash(replace(p, exclude_by_type={"paragraph": ("6+:W.3.A",)}), c, {})
+
+
+def test_effective_profile_keeps_conditions_and_exclusions():
+    """It rebuilt the profile field by field and dropped `conditions`, so supervised ran on conditions.toml."""
+    from agentic.config import Settings
+    from agentic.review.v2.graph import effective_profile
+    from agentic.wiring import resolve_options
+    sup = load_profile(CONFIG, "supervised")
+    eff = effective_profile(sup, resolve_options(Settings(bands_profile="supervised", review_pipeline="v2")))
+    assert eff.conditions == sup.conditions == "conditions.v3"
+    assert eff.exclude_by_type == sup.exclude_by_type
+
+
+def test_v6_prompts_are_v5_plus_a_work_line():
+    for name in ("per_standard", "progression"):
+        v5 = load_prompt(PROMPTS, f"{name}.v5").splitlines()
+        v6 = load_prompt(PROMPTS, f"{name}.v6").splitlines()
+        assert [x for x in v6 if x != "$work"] == v5 and v6.count("$work") == 1
+
+
+# ---- reason_words: the reviewers' reason limit, configurable up to the database ceiling ----
+
+def test_reason_words_defaults_to_12_and_loads_up_to_the_ceiling(tmp_path):
+    from agentic.tuning import REASON_WORDS_CEILING
+    assert REASON_WORDS_CEILING == 20
+    assert load_profile(CONFIG, "supervised").reason_words == 12
+    v7 = _BASE.replace("per_standard.v1", "per_standard.v7")
+    for n in (1, 15, 20):
+        (tmp_path / "bands.toml").write_text(v7.replace("[profiles.p]\n", f"[profiles.p]\nreason_words = {n}\n"),
+                                             encoding="utf-8")
+        assert load_profile(tmp_path, "p").reason_words == n
+
+
+@pytest.mark.parametrize("value", ["0", "21", '"15"', "true", "12.5"])
+def test_reason_words_outside_1_to_the_ceiling_is_refused(tmp_path, value):
+    v7 = _BASE.replace("per_standard.v1", "per_standard.v7")
+    (tmp_path / "bands.toml").write_text(v7.replace("[profiles.p]\n", f"[profiles.p]\nreason_words = {value}\n"),
+                                         encoding="utf-8")
+    with pytest.raises(ValueError, match="reason_words"):
+        load_profile(tmp_path, "p")
+
+
+def test_reason_words_other_than_12_needs_prompts_that_state_it(tmp_path):
+    (tmp_path / "bands.toml").write_text(_BASE.replace("[profiles.p]\n", "[profiles.p]\nreason_words = 15\n"),
+                                         encoding="utf-8")
+    with pytest.raises(ValueError, match="reason_words.*v7"):
+        load_profile(tmp_path, "p")  # per_standard.v1 says 12 words; the gate would say 15
+
+
+def test_reason_words_enters_the_hash_only_when_not_12():
+    from dataclasses import replace
+    p = load_profile(CONFIG, "graded")
+    c = load_conditions(CONFIG, p.conditions)
+    t = {r.prompt: load_prompt(PROMPTS, r.prompt) for r in p.reviewers}
+    assert tuning_hash(replace(p, reason_words=12), c, t) == tuning_hash(p, c, t)
+    assert tuning_hash(replace(p, reason_words=15), c, t) != tuning_hash(p, c, t)
+
+
+def test_v7_prompts_are_v6_with_the_reason_limit_as_a_placeholder():
+    for name in ("per_standard", "progression"):
+        v6 = load_prompt(PROMPTS, f"{name}.v6")
+        v7 = load_prompt(PROMPTS, f"{name}.v7")
+        assert v7 == v6.replace("- Each reason is at most 12 words.",
+                                "- Each reason is no more than $reason_words words in length. Count the words before you "
+                                "answer: a reason\n  over $reason_words words is discarded, and the verdict with it.")

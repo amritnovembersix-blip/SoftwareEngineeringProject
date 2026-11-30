@@ -3,7 +3,7 @@ import hashlib
 import json
 import re
 import tomllib
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Literal
 
@@ -38,6 +38,8 @@ class SupervisorSpec:
     arbiter_reasoning: str
     critic_max_items: int
     arbiter_max_clusters: int
+    # one grade 3-5 problem filed at several grades may be merged, highest grade kept (2026-11-28 one-finding design)
+    arbiter_cross_grade: bool = False
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,14 @@ class Profile:
     reviewers: list[ReviewerSpec] = field(default_factory=list)
     supervisor: SupervisorSpec | None = None
     conditions: str = "conditions"  # the conditions file under agentic/config, without .toml
+    # submission type -> concept keys its reviewers never judge (phase 3: paragraphs skip Revise and Edit)
+    exclude_by_type: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    # the most words a reviewer's reason may have; never above REASON_WORDS_CEILING (the observation table's CHECK)
+    reason_words: int = 12
+
+
+REASON_WORDS_CEILING = 20  # db/migrations V10: observation.reason is 1 to 20 words
+_REASON_WORDS_PROMPT = 7  # per_standard.v7 / progression.v7 and later state the limit from the profile
 
 
 _STRANDS = {"L", "W", "R", "RL", "RI"}
@@ -104,18 +114,53 @@ def load_profile(config_dir: Path, name: str) -> Profile:
     conditions = profiles[name].get("conditions", "conditions")
     if not (isinstance(conditions, str) and re.fullmatch(r"conditions(\.v\d+)?", conditions)):
         raise ValueError(f"{where}: conditions must be \"conditions\" or \"conditions.vN\", got {conditions!r}")
-    return Profile(name=name, reviewers=[_reviewer(where, r) for r in profiles[name].get("reviewers", [])],
+    reviewers = [_reviewer(where, r) for r in profiles[name].get("reviewers", [])]
+    return Profile(name=name, reviewers=reviewers,
                    supervisor=None if sup is None else _supervisor(f"{where}.supervisor", sup),
-                   conditions=conditions)
+                   conditions=conditions,
+                   exclude_by_type=_exclude_by_type(where, profiles[name].get("exclude_by_type", {})),
+                   reason_words=_reason_words(where, profiles[name].get("reason_words", 12), reviewers))
+
+
+def _reason_words(where: str, n: object, reviewers: list[ReviewerSpec]) -> int:
+    """1 to REASON_WORDS_CEILING. A limit other than 12 needs every reviewer on a prompt that states it (v7+);
+    older prompts say 12 words, and the reviewer would be told one limit and held to another."""
+    if not (isinstance(n, int) and not isinstance(n, bool) and 1 <= n <= REASON_WORDS_CEILING):
+        raise ValueError(f"{where}: reason_words must be a whole number from 1 to {REASON_WORDS_CEILING}, got {n!r}")
+    old = [r.id for r in reviewers if prompt_version(r.prompt) < _REASON_WORDS_PROMPT]
+    if n != 12 and old:
+        raise ValueError(f"{where}: reason_words = {n} needs v{_REASON_WORDS_PROMPT}+ prompts, which state the limit; "
+                         f"reviewers {old} use older prompts that say 12 words")
+    return n
+
+
+_TYPES = ("essay", "paragraph", "short_answer", "multiple_choice")
+
+
+def _exclude_by_type(where: str, d: dict) -> dict[str, tuple[str, ...]]:
+    out: dict[str, tuple[str, ...]] = {}
+    for kind, keys in d.items():
+        if kind not in _TYPES:
+            raise ValueError(f"{where}: exclude_by_type has unknown type {kind!r}; choose from {list(_TYPES)}")
+        if not (isinstance(keys, list) and all(isinstance(k, str) for k in keys)):
+            raise ValueError(f"{where}: exclude_by_type.{kind} must be a list of concept keys")
+        bad = [k for k in keys if not (re.fullmatch(r"((3-5|6\+):)?[A-Z]+\.\d+\.[A-Z]", k)
+                                       or re.fullmatch(r"\d+(-\d+)?\.[A-Z]+\.\d+\.[A-Z](\.[a-z])?", k))]
+        if bad:
+            raise ValueError(f"{where}: exclude_by_type.{kind} has bad keys {bad}; use a concept (\"W.3.A\", "
+                             f"\"6+:W.3.A\") or one code (\"5.W.2.A.g\")")
+        out[kind] = tuple(keys)
+    return out
 
 
 def _supervisor(where: str, d: dict) -> SupervisorSpec:
     names = [f.name for f in fields(SupervisorSpec)]
-    missing = [k for k in names if k not in d]
+    optional = {f.name: f.default for f in fields(SupervisorSpec) if f.default is not MISSING}
+    missing = [k for k in names if k not in d and k not in optional]
     if missing:
         raise ValueError(f"{where}: missing keys {missing}")
-    for k in ("planner", "critic", "arbiter"):
-        if not isinstance(d[k], bool):
+    for k in ("planner", "critic", "arbiter", "arbiter_cross_grade"):
+        if not isinstance(d.get(k, False), bool):
             raise ValueError(f"{where}: {k} must be true or false")
     for k in ("planner_prompt", "critic_prompt", "arbiter_prompt"):
         if not (isinstance(d[k], str) and re.fullmatch(r"[a-z_]+\.v\d+", d[k])):
@@ -125,7 +170,7 @@ def _supervisor(where: str, d: dict) -> SupervisorSpec:
     for k in ("critic_max_items", "arbiter_max_clusters"):
         if not (isinstance(d[k], int) and not isinstance(d[k], bool) and d[k] >= 1):
             raise ValueError(f"{where}: {k} must be an integer of 1 or more, got {d[k]!r}")
-    return SupervisorSpec(**{k: d[k] for k in names})
+    return SupervisorSpec(**{k: d.get(k, optional.get(k)) for k in names})
 
 
 def load_conditions(config_dir: Path, name: str = "conditions") -> dict[str, list[str]]:
@@ -205,9 +250,21 @@ def tuning_hash(profile: Profile, conditions: dict[str, list[str]], prompt_texts
         "conditions": conditions,
         "prompts": prompt_texts,
     }
+    if profile.exclude_by_type:  # only set when used: earlier hashes stay valid
+        canon["profile"]["exclude_by_type"] = {k: list(v) for k, v in sorted(profile.exclude_by_type.items())}
+    if profile.reason_words != 12:  # only set when changed: earlier hashes stay valid
+        canon["profile"]["reason_words"] = profile.reason_words
     if profile.supervisor is not None:  # only a supervised profile adds it: earlier hashes stay valid
-        canon["profile"]["supervisor"] = asdict(profile.supervisor)
+        canon["profile"]["supervisor"] = _supervisor_canon(profile.supervisor)
     return hashlib.sha256(json.dumps(canon, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _supervisor_canon(spec: SupervisorSpec) -> dict:
+    """The supervisor's part of the tuning hash; arbiter_cross_grade only when on, so earlier hashes stay valid."""
+    out = asdict(spec)
+    if not spec.arbiter_cross_grade:
+        del out["arbiter_cross_grade"]
+    return out
 
 
 def plan_reviewers(profile: Profile, course_grade: int) -> list[tuple[ReviewerSpec, int, int]]:

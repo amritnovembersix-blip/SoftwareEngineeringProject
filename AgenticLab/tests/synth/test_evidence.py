@@ -58,7 +58,7 @@ def test_level_one_is_seeded_coin_flip():
 
 def test_rl_module_essay_excludes_ri_keeps_lower_r_and_l():
     levels = {"9-10.RI.1.A": 2, "9-10.RL.1.A": 2, "5.R.1.A.b": 1, "3.L.1.A.e": 3}
-    got = evidenced(_asg("essay"), "RL", levels)
+    got = evidenced(_asg("essay"), "RL", levels, vis=None)
     assert "9-10.RI.1.A" not in got
     assert got == {"9-10.RL.1.A": 2, "5.R.1.A.b": 1, "3.L.1.A.e": 3}
 
@@ -67,13 +67,13 @@ def test_short_answer_rule():
     levels = {"9-10.RL.1.A": 2, "9-10.RL.2.A": 2, "5.R.1.A.b": 1, "3.L.1.A.e": 3,
               "9-10.W.3.A.c": 2, "8.RI.1.A": 1}
     a = _asg("short_answer", [{"id": "i1", "standard": "9-10.RL.1.A", "prompt": "q"}])
-    assert set(evidenced(a, "RL", levels)) == {"9-10.RL.1.A", "5.R.1.A.b", "3.L.1.A.e", "9-10.W.3.A.c"}
+    assert set(evidenced(a, "RL", levels, vis=None)) == {"9-10.RL.1.A", "5.R.1.A.b", "3.L.1.A.e", "9-10.W.3.A.c"}
 
 
 def test_mc_evidences_only_item_and_distractor_codes():
     a = _mc(_item("i1", "9-10.RL.1.A", ("B", "8.RL.1.A")))
     levels = {"9-10.RL.1.A": 1, "8.RL.1.A": 2, "3.L.1.A.e": 3, "9-10.W.3.A.c": 2}
-    assert evidenced(a, "RL", levels) == {"9-10.RL.1.A": 1, "8.RL.1.A": 2}
+    assert evidenced(a, "RL", levels, vis=None) == {"9-10.RL.1.A": 1, "8.RL.1.A": 2}
 
 
 def test_real_mc_file_answers_every_item():
@@ -153,7 +153,7 @@ def _concept_quiz():
 def test_mc_expected_labels_are_the_planted_tested_codes_of_a_concept_quiz():
     levels = {"9-10.RL.1.B": 1, "4.R.1.B.d": 2, "4.R.1.B.a": 3, "5.R.1.B.b": 2, "9-10.RL.1.A": 2}
     # 4.R.1.B.a shares the concept but is never tested; 5.R.1.B.b and 9-10.RL.1.A are other concepts
-    assert evidenced(_concept_quiz(), "RL", levels) == {"9-10.RL.1.B": 1, "4.R.1.B.d": 2}
+    assert evidenced(_concept_quiz(), "RL", levels, vis=None) == {"9-10.RL.1.B": 1, "4.R.1.B.d": 2}
 
 
 def _answers(*choices):
@@ -204,7 +204,7 @@ def test_plan_b_quiz_one_four_segment_concept_distractors_carry_the_item_standar
     rng = _CountingRandom(4)
     approaching = choose_answers(quiz, {std: 1}, rng)
     assert rng.rolls == 3 and {x.choice for x in approaching} <= {"A", "B"}
-    assert evidenced(quiz, "RL", {std: 1, "9-10.RL.1.A": 2}) == {std: 1}
+    assert evidenced(quiz, "RL", {std: 1, "9-10.RL.1.A": 2}, vis=None) == {std: 1}
     assert [x.choice for x in choose_answers(quiz, {}, random.Random(0))] == ["A", "A", "A"]
 
 
@@ -220,3 +220,67 @@ def test_real_quizzes_pass_mc_fidelity_for_every_single_planted_code():
             for level in (2, 3):
                 levels = {code: level}
                 assert mc_fidelity(a, levels, choose_answers(a, levels, random.Random(0)), "s") is None, (a.id, code)
+
+
+# ---- the answer key: key_codes (phase 3) ----
+
+from agentic_lab.answer_key import ExpectedRow  # noqa: E402
+from agentic_lab.config import SYNTHETIC_DIR  # noqa: E402
+from agentic_lab.synth.evidence import key_codes  # noqa: E402
+from agentic_lab.synth.families import load_families  # noqa: E402
+
+FAMILIES = load_families(SYNTHETIC_DIR / "skill_families.json")
+
+
+def test_old_expected_rows_without_any_of_still_load():
+    assert ExpectedRow.model_validate_json('{"student_hash":"h","submission_id":"s","weaknesses":[]}').any_of == []
+
+
+# ---- the visibility record (2026-11-27): planting and the key read reviewability-v2.csv ----
+
+from agentic.config import PACKAGE_ROOT  # noqa: E402
+from agentic.review.v2.scope import excluded  # noqa: E402
+from agentic.standards.visibility import Visibility, load_visibility  # noqa: E402
+from agentic.tuning import load_profile  # noqa: E402
+from agentic_lab.standards_v2 import REVIEWABILITY_CSV  # noqa: E402
+
+
+def _v(code, plant=True, types=("paragraph", "essay"), rules=()):
+    return Visibility(code, True, plant, frozenset(types), frozenset(rules))
+
+
+def test_record_drops_unplantable_invisible_and_uncalled_codes():
+    vis = {c: _v(c) for c in ("9-10.RL.1.A", "4.L.1.A.i")}
+    vis["3.L.1.A.e"] = _v("3.L.1.A.e", plant=False, types=("paragraph",))  # status change
+    vis["9-10.W.3.A.c"] = _v("9-10.W.3.A.c", types=("essay",))
+    vis["5.W.2.A.g"] = _v("5.W.2.A.g", types=("essay",), rules=("assignment",))
+    vis["9-10.RL.3.D"] = _v("9-10.RL.3.D", types=("essay",), rules=("course_grade",))
+    levels = {c: 1 for c in vis}
+    assert set(evidenced(_asg("paragraph"), "RL", levels, vis=vis)) == {"9-10.RL.1.A", "4.L.1.A.i"}
+    essay = _asg("essay").model_copy(update={"targets": ["9-10.RL.1.A", "9-10.W.2.A"]})
+    assert set(evidenced(essay, "RL", levels, vis=vis)) == {"9-10.RL.1.A", "4.L.1.A.i", "9-10.W.3.A.c",
+                                                            "5.W.2.A.g"}
+    bare = _asg("essay").model_copy(update={"targets": ["9-10.RL.1.A"]})
+    assert "5.W.2.A.g" not in evidenced(bare, "RL", levels, vis=vis)  # W.2.A not called for
+
+
+def test_key_is_exactly_what_was_written():
+    vis = load_visibility(REVIEWABILITY_CSV)
+    levels = {c: 1 for c in vis if vis[c].plant}
+    short = AssignmentFile.model_validate_json((CURRICULA / "ela9v2-a03.json").read_text(encoding="utf-8"))
+    for a in (_asg("paragraph"), short, _asg("essay")):
+        assert key_codes(a, "RL", levels, vis=vis) == evidenced(a, "RL", levels, vis=vis)
+
+
+def test_every_family_keeps_a_plantable_essay_code():
+    vis = load_visibility(REVIEWABILITY_CSV)
+    essay = _asg("essay").model_copy(update={"targets": ["9-10.W.2.A", "9-10.RL.1.A", "9-10.RL.1.D"]})
+    for name, fam in FAMILIES.items():
+        assert evidenced(essay, "RL", {c: 1 for c in fam.codes}, vis=vis), name
+
+
+def test_record_hides_everything_exclude_by_type_excludes():
+    sup = load_profile(PACKAGE_ROOT / "config", "supervised")
+    vis = load_visibility(REVIEWABILITY_CSV)
+    for t, keys in sup.exclude_by_type.items():
+        assert [c for c, v in vis.items() if v.shows(t) and excluded(c, keys)] == [], t

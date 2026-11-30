@@ -77,10 +77,10 @@ class JudgmentOut(BaseModel):
     judgments: list[Judgment]
 
 
-def _reason_problem(reason: str | None, code: str) -> str | None:
+def _reason_problem(reason: str | None, code: str, limit: int = MAX_REASON_WORDS) -> str | None:
     if reason is None or word_count(reason) == 0:
         return f"reason_blank:{code}"
-    if word_count(reason) > MAX_REASON_WORDS:
+    if word_count(reason) > limit:
         return f"reason_too_long:{code}"
     return None
 

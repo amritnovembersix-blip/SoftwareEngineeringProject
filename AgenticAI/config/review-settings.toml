@@ -40,14 +40,14 @@ description = "How many of a student's most recent reviews of a concept are look
 
 [secure_hits]
 type = "int"
-default = 3
+default = 2
 min = 1
 max = 10
 description = "A concept counts as secure when this many of the student's last few reviews (see secure_window) show it as met."
 
 [secure_window]
 type = "int"
-default = 4
+default = 3
 min = 1
 max = 10
 description = "How many of a student's most recent reviews of a concept are looked at when deciding it is secure."
@@ -79,3 +79,17 @@ default = 2
 min = 1
 max = 5
 description = "The most students one peer tutor is asked to help at once in a suggested pairing."
+
+[tutor_hits]
+type = "int"
+default = 3
+min = 1
+max = 10
+description = "A secure student is suggested as a peer tutor only when they met the skill on this many of their last few reviews (see secure_window)."
+
+[max_pairs_per_student]
+type = "int"
+default = 5
+min = 1
+max = 20
+description = "The most peer tutoring suggestions one student appears in, as tutor or tutee, across all skills."

@@ -65,7 +65,8 @@ def test_in_memory_v2_standards_reads_the_catalog():
     src = in_memory_v2_standards(Path(V2_XLSX))
     codes = [s.code for s in BandScope(src, 3, 5, ["L", "R", "W"]).standards()]
     assert codes and all(c.split(".")[0] in ("3", "4", "5") for c in codes)
-    assert len(src.in_range(3, 12)) == 432
+    assert len(src.in_range(3, 12)) == 343  # 432 less the 9 codes dropped as not visible in writing (2026-11-23),
+    # less 80 dropped in Justin's review (2026-11-27)
     assert all(s.strand for s in src.in_range(3, 12))
 
 
@@ -87,3 +88,19 @@ def test_conditions_for_falls_back_to_the_plain_key():
 def test_conditions_for_never_uses_the_other_bands_key():
     assert conditions_for(COND, "5.W.3.A.a") is None
     assert conditions_for(COND, "8.W.2.A.a") is None
+
+
+from agentic.review.v2.scope import excluded  # noqa: E402
+
+
+def test_excluded_matches_band_and_plain_keys():
+    keys = ["6+:W.3.A", "3-5:W.1.C"]
+    assert excluded("9-10.W.3.A.c", keys) and excluded("4.W.1.C.a", keys)
+    assert not excluded("5.W.3.A.a", keys) and not excluded("7.W.1.A.a", keys)
+    assert excluded("7.W.1.C.a", ["W.1.C"])
+
+
+def test_excluded_matches_one_code():
+    keys = ("5.W.2.A.g", "3-5:W.1.C")
+    assert excluded("5.W.2.A.g", keys) and excluded("4.W.1.C.a", keys)
+    assert not excluded("5.W.2.A.f", keys) and not excluded("4.W.2.A.g", keys)

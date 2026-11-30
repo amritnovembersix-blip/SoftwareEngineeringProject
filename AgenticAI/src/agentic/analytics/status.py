@@ -19,6 +19,8 @@ class AnalyticsSettings:
     review_flip_rate: float
     group_min_size: int
     max_tutees: int
+    tutor_hits: int = 3  # a tutor met the skill on this many of their last secure_window pieces
+    max_pairs_per_student: int = 5  # suggestions one student appears in, as tutor or tutee, across skills
 
 
 def from_effective(d: dict) -> AnalyticsSettings:
@@ -26,7 +28,8 @@ def from_effective(d: dict) -> AnalyticsSettings:
         attention_hits=int(d["attention_hits"]), attention_window=int(d["attention_window"]),
         secure_hits=int(d["secure_hits"]), secure_window=int(d["secure_window"]),
         trend_window=int(d["trend_window"]), review_flip_rate=float(d["review_flip_rate"]),
-        group_min_size=int(d["group_min_size"]), max_tutees=int(d["max_tutees"]))
+        group_min_size=int(d["group_min_size"]), max_tutees=int(d["max_tutees"]),
+        tutor_hits=int(d.get("tutor_hits", 3)), max_pairs_per_student=int(d.get("max_pairs_per_student", 5)))
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,7 @@ def concept_status(points: list[EvidencePoint], s: AnalyticsSettings) -> Concept
     if attn_hits >= s.attention_hits:
         status: Status = "needs_attention"
         basis = f"{attn_hits}/{len(attn)}"
-    elif sec_zeros >= s.secure_hits and any(p.strength for p in sec):
+    elif sec_zeros >= s.secure_hits:  # strengths are shown on their own; they don't gate secure
         status = "secure"
         basis = f"{sec_zeros}/{len(sec)}"
     else:

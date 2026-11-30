@@ -14,7 +14,8 @@
  "assigned_to": null,
  "targets": [
   "9-10.RL.2.D",
-  "9-10.RL.1.A"
+  "9-10.RL.1.A",
+  "9-10.RL.1.B"
  ],
  "notes": {},
  "items": [
@@ -32,6 +33,11 @@
    "id": "q3",
    "standard": "9-10.RL.2.D",
    "prompt": "Rainsford calls Whitney's \"mental chill\" \"Pure imagination.\" How could this attitude set Rainsford up for conflict later in the story? Use what he says in the opening to explain."
+  },
+  {
+   "id": "q4",
+   "standard": "9-10.RL.1.B",
+   "prompt": "Connell writes that the night \"was palpable as it pressed its thick warm blackness in upon the yacht.\" What does \"palpable\" mean here, and which words in the sentence help you figure it out?"
   }
  ]
 }

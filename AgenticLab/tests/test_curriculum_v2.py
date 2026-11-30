@@ -1,4 +1,7 @@
-"""Curriculum ela9-v2 content: the spec §3 table, reviewable codes, item shapes and public-domain texts."""
+"""Curriculum ela9-v2 content: the spec §3 table, reviewable codes, item shapes and public-domain texts.
+
+Revised 2026-11-27: four Friday paragraphs became essays and two short answers gained a word-meaning question
+(docs/superpowers/plans/2026-11-25-data-rework.md, step 2)."""
 import json
 import re
 from pathlib import Path
@@ -6,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from agentic.coursedata import AssignmentFile, Curriculum, curriculum_path, read_json
-from agentic_lab.standards_v2 import REVIEWABILITY_CSV, reviewable_codes
+from agentic.standards.visibility import load_visibility, visible
+from agentic_lab.standards_v2 import REVIEWABILITY_CSV
 
 DATA_DIR = Path(__file__).resolve().parents[1] / "data" / "synthetic"
 CUR_DIR = curriculum_path(DATA_DIR, "ela9-v2")
@@ -16,9 +20,9 @@ TABLE = [
     ("ela9v2-a01", 1, "multiple_choice", "most-dangerous-game", "wed"),
     ("ela9v2-a02", 1, "paragraph", "most-dangerous-game", "fri"),
     ("ela9v2-a03", 2, "short_answer", "most-dangerous-game", "wed"),
-    ("ela9v2-a04", 2, "paragraph", "most-dangerous-game", "fri"),
+    ("ela9v2-a04", 2, "essay", "most-dangerous-game", "fri"),
     ("ela9v2-a05", 3, "multiple_choice", "the-necklace", "wed"),
-    ("ela9v2-a06", 3, "paragraph", "the-necklace", "fri"),
+    ("ela9v2-a06", 3, "essay", "the-necklace", "fri"),
     ("ela9v2-a07", 4, "short_answer", "gift-of-the-magi", "wed"),
     ("ela9v2-a08", 4, "paragraph", "gift-of-the-magi", "fri"),  # Necklace + Magi
     ("ela9v2-a09", 5, "multiple_choice", "monkeys-paw", "wed"),
@@ -26,26 +30,28 @@ TABLE = [
     ("ela9v2-a11", 6, "multiple_choice", "gettysburg-address", "wed"),
     ("ela9v2-a12", 6, "paragraph", "gettysburg-address", "fri"),
     ("ela9v2-a13", 7, "short_answer", "give-me-liberty", "wed"),
-    ("ela9v2-a14", 7, "paragraph", "give-me-liberty", "fri"),
+    ("ela9v2-a14", 7, "essay", "give-me-liberty", "fri"),
     ("ela9v2-a15", 8, "multiple_choice", "aint-i-a-woman", "wed"),
     ("ela9v2-a16", 8, "paragraph", "aint-i-a-woman", "fri"),
     ("ela9v2-a17", 9, "short_answer", "fourth-of-july-douglass", "wed"),
     ("ela9v2-a18", 9, "paragraph", "fourth-of-july-douglass", "fri"),
     ("ela9v2-a19", 10, "multiple_choice", "womens-right-to-vote", "wed"),
-    ("ela9v2-a20", 10, "paragraph", "womens-right-to-vote", "fri"),  # Anthony + Douglass
+    ("ela9v2-a20", 10, "essay", "womens-right-to-vote", "fri"),  # Anthony + Douglass
     ("ela9v2-a21", 11, "short_answer", "four-freedoms", "wed"),
     ("ela9v2-a22", 11, "essay", "fourth-of-july-douglass", "fri"),  # rhetorical analysis of Douglass
 ]
 
 TARGETS = {
-    "ela9v2-a01": ["RL.1.A", "RL.1.D"], "ela9v2-a02": ["RL.1.A"], "ela9v2-a03": ["RL.2.D", "RL.1.A"],
-    "ela9v2-a04": ["RL.2.A"], "ela9v2-a05": ["RL.1.D", "RL.1.A"], "ela9v2-a06": ["RL.1.D"],
+    "ela9v2-a01": ["RL.1.A", "RL.1.D"], "ela9v2-a02": ["RL.1.A"], "ela9v2-a03": ["RL.2.D", "RL.1.A", "RL.1.B"],
+    "ela9v2-a04": ["RL.2.A", "RL.1.A", "W.2.A"], "ela9v2-a05": ["RL.1.D", "RL.1.A"],
+    "ela9v2-a06": ["RL.2.D", "RL.1.D", "RL.1.A", "W.2.A"],
     "ela9v2-a07": ["RL.2.C", "RL.2.B"], "ela9v2-a08": ["RL.2.D", "RL.3.B"], "ela9v2-a09": ["RL.1.A"],
     "ela9v2-a10": ["RL.1.A", "RL.1.D", "RL.3.B", "W.2.A"], "ela9v2-a11": ["RI.1.D", "RI.1.A"],
-    "ela9v2-a12": ["RI.1.D"], "ela9v2-a13": ["RI.2.B", "RI.1.A"], "ela9v2-a14": ["RI.2.B"],
+    "ela9v2-a12": ["RI.1.D"], "ela9v2-a13": ["RI.2.B", "RI.1.A", "RI.1.B"],
+    "ela9v2-a14": ["RI.2.D", "RI.2.B", "RI.1.A", "W.2.A"],
     "ela9v2-a15": ["RI.1.A", "RI.2.D"], "ela9v2-a16": ["RI.2.D"], "ela9v2-a17": ["RI.3.C", "RI.1.A"],
-    "ela9v2-a18": ["RI.2.C"], "ela9v2-a19": ["RI.2.D", "RI.1.A"], "ela9v2-a20": ["RI.3.B"],
-    "ela9v2-a21": ["RI.1.A", "RI.3.A"], "ela9v2-a22": ["RI.1.A", "RI.2.B", "RI.2.D", "RI.3.C", "W.2.A"],
+    "ela9v2-a18": ["RI.2.C"], "ela9v2-a19": ["RI.2.D", "RI.1.A"], "ela9v2-a20": ["RI.3.B", "RI.1.A", "W.2.A"],
+    "ela9v2-a21": ["RI.1.A", "RI.2.C"], "ela9v2-a22": ["RI.1.A", "RI.2.B", "RI.2.D", "RI.3.C", "W.2.A"],
 }
 
 # Spec §3 concept plan B (concepts the 2.00 cohort plants): each quiz tests these concepts (a code's first 4 segments) with this many items.
@@ -111,14 +117,27 @@ def test_targets_match_spec(assignments):
     assert {a.id: a.targets for a in assignments} == {k: [f"9-10.{c}" for c in v] for k, v in TARGETS.items()}
 
 
-def test_every_code_is_reviewable(assignments):
-    reviewable = reviewable_codes(REVIEWABILITY_CSV)
-    codes = set()
+def _invisible(assignments, record) -> list[tuple[str, str]]:
+    """(assignment id, code) for each target, item or choice standard its assignment type can't show."""
+    out = []
     for a in assignments:
-        codes |= set(a.targets)
+        codes = set(a.targets)
         for item in a.items:
             codes |= {item.standard} | {c.standard for c in item.choices if c.standard}
-    assert sorted(codes - reviewable) == []
+        out += [(a.id, c) for c in sorted(codes)
+                if not (record.get(c) and record[c].reviewable and visible(record, c, a.type))]
+    return out
+
+
+def test_every_code_is_visible_in_its_type(assignments):
+    assert _invisible(assignments, load_visibility(REVIEWABILITY_CSV)) == []
+
+
+def test_the_check_catches_a_dropped_question(assignments):
+    a21 = next(a for a in assignments if a.id == "ela9v2-a21")
+    q3 = a21.items[2].model_copy(update={"standard": "9-10.RI.3.A"})
+    old = a21.model_copy(update={"items": [*a21.items[:2], q3]})
+    assert _invisible([old], load_visibility(REVIEWABILITY_CSV)) == [("ela9v2-a21", "9-10.RI.3.A")]
 
 
 def _concept(code: str) -> str:
@@ -179,7 +198,7 @@ def test_every_tested_code_is_a_distractor_in_two_items(assignments):
 def test_short_answer_shape(assignments, curriculum):
     strand = {m.id: m.strand for m in curriculum.modules}
     for a in (a for a in assignments if a.type == "short_answer"):
-        assert len(a.items) == 3, a.id
+        assert len(a.items) == (4 if a.id in {"ela9v2-a03", "ela9v2-a13"} else 3), a.id
         for item in a.items:
             assert item.prompt and item.standard and not item.choices, (a.id, item.id)
             assert item.standard.startswith(f"9-10.{strand[a.module]}."), (a.id, item.id)

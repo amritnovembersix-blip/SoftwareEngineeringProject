@@ -9,7 +9,12 @@ from pathlib import Path
 
 import openpyxl
 
+from agentic.config import PACKAGE_ROOT
 from agentic.llm.base import Embedder
+
+# The full state corpus (539 ELA rows). The review loads a reviewable subset (STANDARDS_FILE) into `standard`;
+# this file goes into `standard_reference` for people to look standards up.
+FULL_CORPUS = PACKAGE_ROOT / "standards" / "curr-mls-standards-ela-2-12-sboe-2016.xlsx"
 
 
 @dataclass(frozen=True)
@@ -149,3 +154,18 @@ def load(conn, rows: list[StandardRow], embedder: Embedder, batch: int = 50) -> 
                     cur.execute("UPDATE standard SET embedding = %s::vector WHERE code = %s",
                                 (str(list(v)), c))
     return LoadReport(upserted=len(by_code), deleted=len(stale), embedded=len(todo))
+
+
+def load_reference(conn, rows: list[StandardRow]) -> int:
+    """Replace `standard_reference` with these rows (no embeddings; nothing references the table).
+    Returns the number of rows loaded."""
+    by_code = {r.code: r for r in rows}
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM standard_reference")
+            cur.executemany(
+                "INSERT INTO standard_reference (code, grade, grade_min, grade_max, strand_code, strand, big_idea,"
+                " concept, description, sub_expectation) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                [(r.code, r.grade, r.grade_min, r.grade_max, r.strand_code, r.strand, r.big_idea, r.concept,
+                  r.description, r.sub_expectation) for r in by_code.values()])
+    return len(by_code)

@@ -201,6 +201,8 @@ def _review_legacy(args: argparse.Namespace) -> int:
 
 def _load_standards(args: argparse.Namespace) -> int:
     s = Settings.load()
+    if args.reference:
+        return _load_reference(s, Path(args.file) if args.file else loader.FULL_CORPUS)
     path = Path(args.file) if args.file else s.standards_file
     if not path.exists():
         return _err(f"standards file not found: {path}")
@@ -218,6 +220,22 @@ def _load_standards(args: argparse.Namespace) -> int:
         print(f"load-standards failed: {name}", file=sys.stderr)
         return 1
     print(report)
+    return 0
+
+
+def _load_reference(s: Settings, path: Path) -> int:
+    """The full state corpus into `standard_reference` (no embeddings, so no API key)."""
+    if not path.exists():
+        return _err(f"standards file not found: {path}")
+    try:
+        rows = loader.normalize_rows(loader.read_xlsx(path))
+        conn = wiring.connect(s)
+        with conn:
+            n = loader.load_reference(conn, rows)
+    except Exception as err:  # noqa: BLE001 - print class only, never the message
+        print(f"load-standards --reference failed: {type(err).__name__}", file=sys.stderr)
+        return 1
+    print(f"standard_reference: {n} standards")
     return 0
 
 
@@ -382,6 +400,8 @@ def main(argv: list[str] | None = None) -> int:
     r.set_defaults(func=_review)
     ls = sub.add_parser("load-standards", help="embed and load the standards spreadsheet")
     ls.add_argument("--file")
+    ls.add_argument("--reference", action="store_true",
+                    help="load the full state corpus into standard_reference for people to look up (no embeddings)")
     ls.set_defaults(func=_load_standards)
     sd = sub.add_parser("seed-demo", help="seed the demo teacher, classroom, students, enrollments and assignment")
     sd.add_argument("--classroom")

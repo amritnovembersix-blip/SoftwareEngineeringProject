@@ -6,17 +6,20 @@ import pytest
 
 from agentic.coursedata import AssignmentFile, CourseDir, due_at
 from agentic.llm.fake import FakeChatModel
+from agentic.standards.visibility import load_visibility
 from agentic_lab.answer_key import ExpectedRow, FidelityRow, StudentKey, answer_key_path
 from agentic_lab.config import SYNTHETIC_DIR
-from agentic_lab.synth.evidence import evidenced
+from agentic_lab.standards_v2 import REVIEWABILITY_CSV
+from agentic_lab.synth.evidence import evidenced, key_codes
 from agentic_lab.synth.families import load_families
 from agentic_lab.synth.generate_course import (
     EssayOut2, FamilyCheck, FidelityOut, ParagraphOut, ShortAnswerOut, build_checker_prompt, build_writer_prompt,
-    generate_course)
+    generate_course, rebuild_key)
 from agentic_lab.synth.students import CoursePlan, build_course, levels_at
 
 FIXTURE = Path(__file__).resolve().parents[1] / "data" / "coursedir"
 FAMILIES = load_families(SYNTHETIC_DIR / "skill_families.json")
+RECORD = load_visibility(REVIEWABILITY_CSV)
 WEAK = "Strong reader, weak conventions"
 SHALLOW = "Fluent writer, shallow analysis"
 CTRL, IV = "0.95-control", "0.95-intervention"
@@ -238,8 +241,9 @@ def test_expected_for_rl_paragraph_matches_evidenced(data):
     assert len(rows) == 3
     for row in rows:
         levels = levels_at(keys[row.student_hash], a02.week, [], FAMILIES, 9)
-        want = evidenced(a02, "RL", levels)
-        assert {w.standard: w.level for w in row.weaknesses} == want
+        want = key_codes(a02, "RL", levels, vis=RECORD)
+        assert want == evidenced(a02, "RL", levels, vis=RECORD)
+        assert {w.standard: w.level for w in row.weaknesses} == want and row.any_of == []
         assert [w.standard for w in row.weaknesses] == sorted(want)
     shallow = next(r for r in rows if keys[r.student_hash].profile == SHALLOW)
     assert {w.standard for w in shallow.weaknesses} == {"8.RL.1.A", "9-10.RL.1.A"}  # RI members excluded
@@ -320,6 +324,18 @@ def _framed(user: str, text: str) -> bool:
     """Every line carrying the standard text frames it as trouble or failure, never as a bare instruction."""
     lines = [x for x in user.splitlines() if text in x]
     return bool(lines) and all("trouble with" in x or "fails to" in x for x in lines)
+
+
+def test_mastery_anchor_asks_for_plain_mistakes():
+    levels = {"3.L.1.A.e": 1, "9-10.W.3.A.c": 2}
+    fam = {"agreement": FAMILIES["agreement"]}
+    anchor = "Form and use regular and irregular verbs."
+    _s, plain = build_writer_prompt(levels, fam, [], _assignment(), [("T", "X")], STANDARDS, grade=9,
+                                    mastery=frozenset({"3.L.1.A.e"}))
+    line = next(x for x in plain.splitlines() if anchor in x)
+    assert line.endswith("Make these mistakes plain, not borderline.")
+    _s, usual = build_writer_prompt(levels, fam, [], _assignment(), [("T", "X")], STANDARDS, grade=9)
+    assert "not borderline" not in usual
 
 
 def test_writer_quirk_is_a_counted_mistake():
@@ -654,8 +670,8 @@ def test_workers_1_and_4_write_identical_files(data, tmp_path, monkeypatch):
     real = gc._write_one
     produced: dict[tuple[str, str], object] = {}  # (data dir, submission id) -> body its own task wrote
 
-    def recording(chat, assignment, student, levels, ev, families, texts, standards, grade, sub_id):
-        body, failure = real(chat, assignment, student, levels, ev, families, texts, standards, grade, sub_id)
+    def recording(chat, assignment, student, levels, ev, families, texts, standards, grade, sub_id, *rest):
+        body, failure = real(chat, assignment, student, levels, ev, families, texts, standards, grade, sub_id, *rest)
         produced[(chat.model_name, sub_id)] = body
         return body, failure
 
@@ -983,3 +999,16 @@ def test_cli_pass_rate_is_written_only_and_mc_has_its_own_line(data, monkeypatch
     assert "0.95-control: 4 written, 0 skipped, 1 failed fidelity, 10 mc; fidelity pass rate 75%" in lines
     assert ("0.95-control: multiple choice 8/10 passed concept fidelity; detectability (pairs with >= 2 picks): "
             "level 1 3/6 (50%), level 2 4/4 (100%), level 3 n/a") in lines
+
+
+def test_rebuild_key_rewrites_expected_only(data):
+    _run(_chat(), data)
+    key = answer_key_path(data, CTRL)
+    before = {p: p.read_bytes() for p in (data / "courses" / CTRL).rglob("*") if p.is_file()}
+    (key / "expected" / "ela9v2-a02.jsonl").write_text("", encoding="utf-8")  # rebuilt from the plan
+    written = rebuild_key(data, CTRL)
+    after = {p: p.read_bytes() for p in (data / "courses" / CTRL).rglob("*") if p.is_file()}
+    assert written == sum(len(_rows(p)) for p in (key / "expected").glob("*.jsonl"))
+    assert {p for p in before if before[p] != after[p]} == set()  # same bytes as generate_course wrote
+    subs = {r["submission_id"] for p in (data / "courses" / CTRL / "submissions").glob("*.jsonl") for r in _rows(p)}
+    assert {r["submission_id"] for p in (key / "expected").glob("*.jsonl") for r in _rows(p)} == subs

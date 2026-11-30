@@ -142,22 +142,36 @@ class PairSuggestion:
     tutee_id: str
 
 
+def _can_tutor(st: ConceptStatus, s: AnalyticsSettings) -> bool:
+    """Secure, and met the skill on at least tutor_hits of the last secure_window pieces of work: a higher
+    bar than secure itself, so tutors are the students who get it right nearly every time."""
+    met = sum(1 for level in st.points[-s.secure_window:] if level == 0)
+    return st.status == "secure" and met >= s.tutor_hits
+
+
 def suggest_pairs(statuses: Iterable[ConceptStatus], s: AnalyticsSettings) -> list[PairSuggestion]:
     tutors: dict[str, list[str]] = defaultdict(list)
     tutees: dict[str, list[str]] = defaultdict(list)
     for st in statuses:
-        if st.status == "secure":
+        if _can_tutor(st, s):
             tutors[st.concept_code].append(st.student_id)
         elif st.status == "needs_attention":
             tutees[st.concept_code].append(st.student_id)
     out: list[PairSuggestion] = []
-    for concept in sorted(tutees):
+    in_pairs: Counter[str] = Counter()  # across skills: no student is in more than max_pairs_per_student
+    # skills where the most students need help are paired first, so the per-student cap doesn't starve them
+    for concept in sorted(tutees, key=lambda c: (-len(tutees[c]), c)):
         load: Counter[str] = Counter()
         pool = sorted(tutors.get(concept, []))
         for tutee in sorted(tutees[concept]):
+            if in_pairs[tutee] >= s.max_pairs_per_student:
+                continue
             for tutor in pool:
-                if tutor != tutee and load[tutor] < s.max_tutees:
+                if (tutor != tutee and load[tutor] < s.max_tutees
+                        and in_pairs[tutor] < s.max_pairs_per_student):
                     load[tutor] += 1
+                    in_pairs[tutor] += 1
+                    in_pairs[tutee] += 1
                     out.append(PairSuggestion(concept, tutor, tutee))
                     break
     return out
