@@ -212,3 +212,25 @@ def test_findings_and_strengths_carry_the_specific_standard(people):
         assert row["standard_detail"] == detail[row["standard_code"]]
     stems = [f for f in findings if f["standard_description"].rstrip().endswith(":")]
     assert all(f["standard_detail"] for f in stems)  # a stem always comes with its specific part
+
+
+@needs_data
+@pytest.mark.real_auth
+def test_findings_and_strengths_filter_by_classroom(people):
+    """?classroom_id= keeps one class's work (a student can be in several of the teacher's classes);
+    every row says which classroom it came from."""
+    for path, sid in ((f"/students/{FINDING[0]['student_id']}/findings", None),
+                      (f"/students/{STRONG[0]['student_id']}/strengths", None)):
+        everything = client.get(path, headers=people["demo"]).json()
+        assert everything
+        classes = {r["classroom_id"] for r in everything}
+        for cid in classes:
+            one = client.get(path, params={"classroom_id": cid}, headers=people["demo"]).json()
+            assert one and all(r["classroom_id"] == cid for r in one)
+            assert len(one) == sum(r["classroom_id"] == cid for r in everything)
+        # another of the teacher's classes the student has no work in: nothing, not an error
+        other = db.query("SELECT id FROM classroom WHERE teacher_id = 'demo-teacher' AND id <> ALL(%s) LIMIT 1",
+                         (list(classes),))
+        if other:
+            r = client.get(path, params={"classroom_id": other[0]["id"]}, headers=people["demo"])
+            assert r.status_code == 200 and r.json() == []

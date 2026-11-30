@@ -52,6 +52,11 @@ def student_concepts(
     `summary` counts the concepts per status (for the badges at the top of the student page).
     `needs_attention` is the FR6 notification rule: Developing or Beginning on at least 2 of the
     last 3 pieces of work.
+
+    `concept_description` is the Missouri standard text the concept's standards share (for
+    3.L.1.A: "In speech and written form, apply standard English grammar to:"). `parts` lists the
+    concept's standards that have a specific sub-expectation, in code order: [{"code":
+    "3.L.1.A.e", "detail": "use subject/verb agreement in sentences"}, ...]; [] when there are none.
     """
     require_student(user, student_id)
     scope, scope_params = own_classrooms(user, "c.classroom_id")
@@ -59,6 +64,7 @@ def student_concepts(
         SELECT c.classroom_id, c.concept_code,
                {_SKILL_OF.format(col='c.concept_code')} AS skill_code,
                meta.grade, meta.strand, meta.concept AS concept_name,
+               txt.description AS concept_description, COALESCE(txt.parts, '[]'::jsonb) AS parts,
                c.status, c.current_level, c.basis, c.trend,
                cardinality(c.points) AS pieces_of_work,
                c.as_of
@@ -68,6 +74,14 @@ def student_concepts(
             WHERE st.code = c.concept_code OR st.code LIKE c.concept_code || '.%%'
             ORDER BY st.code LIMIT 1
         ) meta ON true
+        LEFT JOIN LATERAL (
+            SELECT min(st.description) AS description,
+                   jsonb_agg(jsonb_build_object('code', st.code, 'detail', TRIM(st.sub_expectation))
+                             ORDER BY st.code)
+                       FILTER (WHERE COALESCE(TRIM(st.sub_expectation), '') <> '') AS parts
+            FROM standard st
+            WHERE st.code = c.concept_code OR st.code LIKE c.concept_code || '.%%'
+        ) txt ON true
         WHERE c.student_id = %s AND (%s::text IS NULL OR c.classroom_id = %s) AND {scope}
     """, (student_id, classroom_id, classroom_id, *scope_params))
     levels = _level_labels()

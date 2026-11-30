@@ -41,13 +41,16 @@ def _round(value: float | None) -> float | None:
 def student_findings(
     student_id: str,
     assignment_id: str | None = Query(None, description="Only findings from this assignment"),
+    classroom_id: str | None = Query(None, description="Only findings from this classroom"),
     user: CurrentUser = Depends(current_user),
 ) -> list[dict]:
     """Each finding with its standard, its assignment, the paragraph-level evidence behind it, how
     much support the student needs, how confident the reviewer is, and the teacher's latest answer.
 
     A student has many assignments, so each finding says which one it came from (newest first).
-    Pass ?assignment_id= to get one assignment, e.g. the one shown on the students page.
+    Pass ?assignment_id= to get one assignment, e.g. the one shown on the students page, and
+    ?classroom_id= to keep one class's work when the student is in several of the teacher's classes.
+    Each finding says which classroom it came from (`classroom_id`).
     The essay text is never stored, so it is never returned: only the AI's short reasons.
 
     `standard_detail` is the standard's sub-expectation: the specific skill when `standard_description`
@@ -74,6 +77,7 @@ def student_findings(
                st.description AS standard_description,
                NULLIF(TRIM(st.sub_expectation), '') AS standard_detail,
                s.lms_submission_id AS submission_id,
+               a.classroom_id,
                s.attempt,
                a.id           AS assignment_id,
                a.title        AS assignment_title,
@@ -111,10 +115,11 @@ def student_findings(
         ) rc ON true
         WHERE s.student_id = %s AND s.review_status = 'succeeded' AND s.superseded_at IS NULL
           AND (%s::text IS NULL OR a.id = %s)
+          AND (%s::text IS NULL OR a.classroom_id = %s)
           AND {scope}
         GROUP BY f.id, st.id, s.id, a.id, tr.stance, tr.reason, tr.responded_at, rc.root_causes
         ORDER BY s.submitted_at DESC, st.code
-    """, (student_id, assignment_id, assignment_id, *scope_params))
+    """, (student_id, assignment_id, assignment_id, classroom_id, classroom_id, *scope_params))
     for r in rows:
         r["support_level_label"] = SUPPORT_LABELS.get(r["support_level"])
         r["confidence"] = _round(r["confidence"])
@@ -136,10 +141,12 @@ def student_findings(
 def student_strengths(
     student_id: str,
     assignment_id: str | None = Query(None, description="Only strengths from this assignment"),
+    classroom_id: str | None = Query(None, description="Only strengths from this classroom"),
     user: CurrentUser = Depends(current_user),
 ) -> list[dict]:
     """What the student did well: standards the reviewer marked as a notable strength, with its
-    short note, newest assignment first. Strengths live in `verdict`, never in `finding`."""
+    short note, newest assignment first. Strengths live in `verdict`, never in `finding`.
+    ?assignment_id= and ?classroom_id= narrow it like /findings; each row has its `classroom_id`."""
     require_student(user, student_id)
     scope, scope_params = own_classrooms(user, "a.classroom_id")
     rows = db.query(f"""
@@ -147,7 +154,7 @@ def student_strengths(
                NULLIF(TRIM(st.sub_expectation), '') AS standard_detail,
                v.strength_note, v.confidence,
                s.lms_submission_id AS submission_id, a.id AS assignment_id, a.title AS assignment_title,
-               s.submitted_at
+               a.classroom_id, s.submitted_at
         FROM verdict v
         JOIN submission s ON s.id = v.submission_id
         JOIN assignment a ON a.id = s.assignment_id
@@ -155,9 +162,10 @@ def student_strengths(
         WHERE s.student_id = %s AND s.review_status = 'succeeded' AND s.superseded_at IS NULL
           AND v.notable_strength
           AND (%s::text IS NULL OR a.id = %s)
+          AND (%s::text IS NULL OR a.classroom_id = %s)
           AND {scope}
         ORDER BY s.submitted_at DESC, st.code
-    """, (student_id, assignment_id, assignment_id, *scope_params))
+    """, (student_id, assignment_id, assignment_id, classroom_id, classroom_id, *scope_params))
     for r in rows:
         r["confidence"] = _round(r["confidence"])
         r["confidence_label"] = confidence_label(r["confidence"])
