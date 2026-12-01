@@ -1971,3 +1971,56 @@ a.btn {
   stroke: var(--surface);
   stroke-width: 3px;
 }
+.quad-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  border-top: 4px solid var(--line);
+}
+.quad-card-overconfident,
+.quad-card-unreliable {
+  border-top-color: var(--lvl3);
+}
+.quad-card-trusted {
+  border-top-color: var(--lvl0);
+}
+.quad-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.quad-card-head .section-title {
+  margin: 0;
+}
+.quad-count {
+  font-weight: 700;
+  font-size: 18px;
+  color: var(--muted);
+}
+.quad-what {
+  margin: 0 0 4px;
+}
+.quad-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.quad-table th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.quad-table td {
+  padding: 5px 6px 5px 0;
+  border-bottom: 1px solid var(--line-soft);
+  vertical-align: top;
+}
+.quad-table tr:last-child td {
+  border-bottom: 0;
+}
+.quad-table .num {
+  text-align: right;
+}

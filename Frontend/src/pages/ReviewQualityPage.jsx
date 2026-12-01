@@ -21,10 +21,10 @@ export function quadrantOf(s) {
 }
 
 const QUADRANTS = {
-  trusted: "Trusted: the AI is sure and teachers agree",
-  overconfident: "Overconfident: the AI is sure but teachers disagree. Tune these first",
-  underconfident: "Underconfident: teachers agree more than the AI's confidence suggests",
-  unreliable: "Unreliable: the AI is unsure and teachers disagree",
+  overconfident: ["Overconfident", "The AI is sure, but teachers disagree. Tune these first."],
+  unreliable: ["Unreliable", "The AI is unsure, and teachers disagree."],
+  underconfident: ["Underconfident", "Teachers agree more than the AI's confidence suggests."],
+  trusted: ["Trusted", "The AI is sure, and teachers agree."],
 };
 
 const pct = (n, d) => (d ? Math.round((100 * n) / d) : 0);
@@ -250,26 +250,45 @@ export default function ReviewQualityPage() {
             </section>
 
             <div className="quad-lists">
-              {["overconfident", "unreliable", "underconfident", "trusted"].map((q) => (
-                <section key={q} className="card" aria-label={QUADRANTS[q].split(":")[0] + " skills"}>
-                  <h3 className="section-title">{QUADRANTS[q].split(":")[0]}</h3>
-                  <p className="small muted">{QUADRANTS[q].split(": ")[1]}</p>
-                  {byQuadrant(q).length === 0 ? (
-                    <p className="small muted">None</p>
-                  ) : (
-                    <ul className="plain-list">
-                      {byQuadrant(q).map((s) => (
-                        <li key={s.concept_name} className="row-between">
-                          <span>{s.concept_name}</span>
-                          <span className="small muted">
-                            {s.avg_confidence.toFixed(2)} · {pct(s.agree, s.answered)}% agree of {s.answered}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              ))}
+              {Object.entries(QUADRANTS).map(([q, [title, what]]) => {
+                const list = byQuadrant(q);
+                return (
+                  <section key={q} className={`card quad-card quad-card-${q}`} aria-label={`${title} skills`}>
+                    <div className="quad-card-head">
+                      <h3 className="section-title">{title}</h3>
+                      <span className="quad-count">{list.length}</span>
+                    </div>
+                    <p className="small muted quad-what">{what}</p>
+                    {list.length === 0 ? (
+                      <p className="small muted">No skills here.</p>
+                    ) : (
+                      <table className="quad-table">
+                        <thead>
+                          <tr>
+                            <th>Skill</th>
+                            <th className="num" title="Average AI confidence on this skill's findings">Confidence</th>
+                            <th className="num" title="Teacher answers that agreed">Agreed</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {list.map((s) => (
+                            <tr key={s.concept_name}>
+                              <td>{s.concept_name}</td>
+                              <td className="num">{s.avg_confidence.toFixed(2)}</td>
+                              <td className="num nowrap">
+                                {pct(s.agree, s.answered)}%{" "}
+                                <span className="muted small">
+                                  ({s.agree} of {s.answered})
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                  </section>
+                );
+              })}
             </div>
           </div>
         )}
