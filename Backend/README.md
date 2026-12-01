@@ -16,8 +16,8 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/auth/me` | Who is logged in | Login |
 | GET | `/dashboard` | Home page: a card per class, plus totals | Dashboard and notifications |
 | GET | `/notifications` | The bell: what needs attention now | Dashboard and notifications |
-| GET | `/classrooms` | The teacher's classes, each with `review_source`: where its latest reviews came from (`demo` = filled in by `fill-demo` from the answer key, `test_model` = the fake model, `ai` = a real model, `null` = nothing reviewed) | (below) |
-| GET | `/classrooms/{id}/students` | Students in a class, with their latest review | (below) |
+| GET | `/classrooms` | The teacher's classes, each with `review_source`: where its latest reviews came from (`demo` = filled in by `fill-demo` from the answer key, `test_model` = the fake model, `ai` = a real model, `null` = nothing reviewed), `student_count`, and `reviewed_count` (students whose essay on the latest assignment is reviewed) | (below) |
+| GET | `/classrooms/{id}/students` | Students in a class, each with their essay on the class's latest assignment: `review_status` (`not_reviewed` when it isn't reviewed yet), `finding_count`, `reviewed_at` | (below) |
 | POST | `/classrooms/{id}/reviews` | Start "Review class" | Review class progress |
 | GET | `/reviews/{run_id}` | Progress of a class review | Review class progress |
 | GET | `/students/{id}/findings` | What the AI found, with confidence and the teacher's answer | Findings, strengths and teacher answers |
@@ -89,13 +89,38 @@ python scripts/create_user.py --email student@sass.test --name "Student" --role 
 python scripts/load_assignment_info.py ../AgenticLab/data/synthetic/curricula/ela9-v2   # units and focus skills
 ```
 
-**4. Run** (the agentic service on 8000 is only needed for "Review class"):
+**4. Run** (three terminals). The backend:
 
 ```bash
+cd Backend
 uvicorn app.main:app --reload --port 8001
 ```
 
-Then open http://localhost:8001/health and http://localhost:8001/docs.
+Then open http://localhost:8001/health and http://localhost:8001/docs. The frontend: see
+`Frontend/README.md`.
+
+**5. The agentic service** (only for "Review class"). Its settings come from `AgenticAI/.env`
+(copy `AgenticAI/.env.example`) or environment variables. The ones that matter:
+
+| Setting | Value | Why |
+|---|---|---|
+| `AGENTIC_API_TOKEN` | the same value as in `Backend/.env` | otherwise "the agentic service rejected our token" |
+| `WEBHOOK_SECRET` | any value | a blank one refuses every call |
+| `DATABASE_URL_LOCAL` | the same database as the backend | otherwise reviews are saved where the app doesn't look |
+| `DATA_DIR` | `../AgenticLab/data/synthetic` | where the essays are (the mock LMS) |
+| `LMS_SOURCE` | `coursedir` for English 9 Periods 1 and 2 (`classroom_2.00-*`); `jsonl` (the default) for classroom 1.01 | the wrong one gives "the agentic service doesn't know this classroom" |
+| `VERIFY` | `0` | the extra verification step needs its own key (`JEV_API_KEY`); without it every review fails at once with `ValueError` |
+| `LLM_PROVIDER`, `LLM_MODEL`, `LLM_API_KEY` | e.g. `anthropic`, `claude-haiku-5-5`, your key | the reviewer model. `FAKE_LLM=1` instead uses a built-in fake model: no key, seconds per essay, made-up findings |
+| `LLM_RPM`, `REVIEW_CONCURRENCY` | e.g. `50` and `4` | the defaults (10 calls a minute, one essay at a time) make a class take hours |
+
+```bash
+cd AgenticAI
+python -m agentic serve --port 8000
+```
+
+One real essay takes the reviewer about a minute and a half; with `REVIEW_CONCURRENCY` several run at
+once. "Review class" only reviews essays that aren't reviewed yet, so a class whose earlier work is
+already in (as after `fill-demo`) reviews just the new ones.
 
 ## Login
 
@@ -146,7 +171,10 @@ least 2 of the last 3 pieces of work.
 | Situation | `message` |
 |---|---|
 | Running | `Reviewing… 7 of 18 done.` |
+| Running, most already reviewed | `Reviewing 1 new essay… 0 of 1 done (395 were already reviewed).` |
 | All done | `All 18 essays reviewed.` |
+| Done, most already reviewed | `1 new essay reviewed; the other 395 were already reviewed.` |
+| Nothing new | `Nothing new to review: all 396 essays were already reviewed.` |
 | Some failed | `17 of 18 done, 1 failed. Click Review class again to retry; reviewed essays are kept.` |
 | AI daily limit reached | `12 of 18 done, 6 waiting because the AI's daily limit was reached. Click Review class again tomorrow to finish; reviewed essays are kept.` |
 
@@ -204,6 +232,16 @@ A decision survives later analyses: approving a pair and re-running `fill-demo` 
 | Database down or unreachable | `503 {"detail": "the database is not reachable"}` with `Retry-After: 5`, within `DB_CONNECT_TIMEOUT` seconds |
 | A query runs longer than `DB_STATEMENT_TIMEOUT_MS` | `503 {"detail": "the database took too long to answer"}` |
 | Agentic service down | `503` on "Review class" only; every other page still works |
+
+If "Review class" doesn't work:
+
+| What you see | Cause | Fix |
+|---|---|---|
+| "the agentic service rejected our token" | `AGENTIC_API_TOKEN` differs between `Backend/.env` and the agentic service | make them the same and restart both |
+| "the agentic service doesn't know this classroom" | wrong `LMS_SOURCE` for that class | `coursedir` for Periods 1 and 2, `jsonl` for 1.01 |
+| Every review fails within a second (`ValueError`) | `VERIFY` is on without a `JEV_API_KEY` | set `VERIFY=0` |
+| "Reviewing…" for a very long time | default rate limits | raise `LLM_RPM` and `REVIEW_CONCURRENCY` |
+| The agentic log shows only `GET /runs/...` lines | normal: that's the backend asking for progress; the run's error is in `GET /runs/{id}` | |
 
 `GET /health` checks both dependencies: `{"status": "ok" \| "degraded" \| "down", "database": ..., "agentic": ...}`.
 It returns 200 for `ok` and `degraded` (agentic down, pages still work) and 503 for `down` (no database).
