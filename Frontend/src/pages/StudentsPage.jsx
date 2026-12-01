@@ -154,18 +154,25 @@ export default function StudentsPage() {
       });
   };
 
+  // "New" (reviewed since Review class was last clicked) joins the filters while there are any.
+  const filters = useMemo(() => {
+    const anyNew = (students || []).some(isNew);
+    return anyNew ? [...FILTERS, { key: "new", label: "New", test: isNew }] : FILTERS;
+  }, [students, reviewStart]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newCount = (students || []).filter(isNew).length;
+
   const counts = useMemo(() => {
     const all = students || [];
-    return Object.fromEntries(FILTERS.map((f) => [f.key, all.filter(f.test).length]));
-  }, [students]);
+    return Object.fromEntries(filters.map((f) => [f.key, all.filter(f.test).length]));
+  }, [students, filters]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const test = FILTERS.find((f) => f.key === filter).test;
+    const test = (filters.find((f) => f.key === filter) || FILTERS[0]).test;
     return (students || [])
       .filter((s) => test(s) && (!q || s.student_id.toLowerCase().includes(q)))
       .sort((a, b) => SORTS[sort.key](a, b) * sort.dir || SORTS.student(a, b));
-  }, [students, query, filter, sort]);
+  }, [students, query, filter, sort, filters]);
 
   const toggleSort = (key) =>
     setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: key === "findings" ? -1 : 1 }));
@@ -221,14 +228,20 @@ export default function StudentsPage() {
             {!hadProblems && <span className="muted">Open any student to see what the AI found.</span>}
           </div>
           <div className="row">
-            {firstReviewed && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => navigate(studentPath(classroomId, firstReviewed.student_id))}
-              >
-                See what the AI found →
+            {newCount > 0 ? (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setFilter("new")}>
+                {`See the ${newCount} new ${newCount === 1 ? "result" : "results"}`}
               </button>
+            ) : (
+              firstReviewed && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => navigate(studentPath(classroomId, firstReviewed.student_id))}
+                >
+                  See what the AI found →
+                </button>
+              )
             )}
             <button type="button" className="btn btn-sm" onClick={() => setShowBanner(false)}>
               Dismiss
@@ -258,7 +271,7 @@ export default function StudentsPage() {
               />
             </label>
             <div className="chips" role="group" aria-label="Filter by review status">
-              {FILTERS.map((f) => (
+              {filters.map((f) => (
                 <button
                   key={f.key}
                   type="button"
@@ -270,6 +283,11 @@ export default function StudentsPage() {
                 </button>
               ))}
             </div>
+            {filter !== "all" && (
+              <button type="button" className="btn btn-sm" onClick={() => setFilter("all")}>
+                Show everyone
+              </button>
+            )}
           </div>
 
           <div className="table-box">

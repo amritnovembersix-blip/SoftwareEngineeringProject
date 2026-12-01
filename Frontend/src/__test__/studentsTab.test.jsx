@@ -61,4 +61,33 @@ describe("Students tab after a class review", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: /Review class/ }));
     await waitFor(() => expect(sessionStorage.getItem("sass-review-start-c1")).toBeTruthy());
   });
+
+  it("after a review, See the new results shows only the newly reviewed students, and Show everyone undoes it", async () => {
+    api.classrooms.mockResolvedValue([{ id: "c1", name: "English 9, Period 1", student_count: 2, reviewed_count: 1 }]);
+    api.students
+      .mockResolvedValueOnce([row("aaaaaaaa1111", "not_reviewed"), row("bbbbbbbb2222", "succeeded", "2026-01-01T00:00:00Z", 3)])
+      .mockResolvedValue([row("aaaaaaaa1111", "succeeded", "2099-01-01T00:00:00Z", 6),
+                          row("bbbbbbbb2222", "succeeded", "2026-01-01T00:00:00Z", 3)]);
+    api.startReview.mockResolvedValue({ run_id: "r1" });
+    api.reviewProgress.mockResolvedValue({
+      run_id: "r1", status: "succeeded", done: 2, total: 2, completed: 1, skipped: 1, failed: 0, not_started: 0,
+      message: "1 new essay reviewed; the other 1 were already reviewed.",
+    });
+    render(
+      <MemoryRouter initialEntries={["/classrooms/c1/students"]}>
+        <Routes>
+          <Route path="/classrooms/:classroomId/students" element={<StudentsPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    const user = userEvent.setup();
+    await screen.findByText("aaaaaaaa");
+    await user.click(screen.getByRole("button", { name: /Review class/ }));
+    await user.click(await screen.findByRole("button", { name: "See the 1 new result" }));
+    expect(screen.getByText("aaaaaaaa")).toBeTruthy();
+    expect(screen.queryByText("bbbbbbbb")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show everyone" }));
+    expect(screen.getByText("bbbbbbbb")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Show everyone" })).toBeNull();
+  });
 });
