@@ -29,13 +29,15 @@ def test_running():
 def test_all_done():
     d = describe(run("succeeded", completed=15, skipped=3))
     assert (d["done"], d["failed"], d["not_started"]) == (18, 0, 0)
-    assert d["message"] == "All 18 essays reviewed."
+    assert d["message"] == "15 new essays reviewed; the other 3 were already reviewed."
+    assert describe(run("succeeded", completed=18))["message"] == "All 18 essays reviewed."
 
 
 def test_one_failed():
     d = describe(run("failed", completed=12, skipped=5, error="1 of 18 reviews failed (TimeoutError)"))
     assert (d["done"], d["failed"], d["not_started"]) == (17, 1, 0)
-    assert d["message"] == "17 of 18 done, 1 failed. Click Review class again to retry; reviewed essays are kept."
+    assert d["message"] == ("12 of 13 new essays reviewed, 1 failed (5 were already reviewed). "
+                            "Click Review class again to retry; reviewed essays are kept.")
 
 
 def test_daily_quota_ran_out():
@@ -96,3 +98,20 @@ def test_agentic_busy_or_broken(monkeypatch, code, expected):
     assert err.value.status == expected
     if code == 429:
         assert err.value.message == "the AI service is busy right now; try again in a minute"
+
+
+def test_says_how_many_were_new_when_most_were_already_reviewed():
+    d = describe({**run("succeeded", total=396, completed=1), "skipped_count": 395})
+    assert d["message"] == "1 new essay reviewed; the other 395 were already reviewed."
+
+
+def test_nothing_new_to_review():
+    d = describe({**run("succeeded", total=396, completed=0), "skipped_count": 396})
+    assert d["message"] == "Nothing new to review: all 396 essays were already reviewed."
+
+
+def test_a_new_essay_failed_while_the_rest_were_already_reviewed():
+    d = describe({**run("failed", total=396, completed=0, error="1 of 396 reviews failed (ValueError)"),
+                  "skipped_count": 395})
+    assert d["message"] == ("0 of 1 new essay reviewed, 1 failed (395 were already reviewed). "
+                            "Click Review class again to retry; reviewed essays are kept.")

@@ -2040,3 +2040,10 @@ a.btn {
 .quad-table td:first-child {
   overflow-wrap: anywhere;
 }
+
+/* Students tab: essays the last Review class reviewed */
+.pill-new {
+  margin-left: 6px;
+  background: var(--accent);
+  color: #ffffff;
+}

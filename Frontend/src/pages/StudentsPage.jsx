@@ -10,6 +10,22 @@ const FLASH_MS = 1600;
 
 // Remember a running review per class, so reloading the page keeps showing its progress.
 const runKey = (classroomId) => `sass-run-${classroomId}`;
+// When Review class was last clicked for this class: students reviewed since then are marked "New".
+const startKey = (classroomId) => `sass-review-start-${classroomId}`;
+const saveStart = (classroomId, iso) => {
+  try {
+    sessionStorage.setItem(startKey(classroomId), iso);
+  } catch {
+    /* storage unavailable: no New badges */
+  }
+};
+const loadStart = (classroomId) => {
+  try {
+    return sessionStorage.getItem(startKey(classroomId));
+  } catch {
+    return null;
+  }
+};
 const saveRun = (classroomId, runId) => {
   try {
     if (runId) sessionStorage.setItem(runKey(classroomId), runId);
@@ -63,6 +79,8 @@ export default function StudentsPage() {
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState({ key: "student", dir: 1 });
   const [flash, setFlash] = useState(() => new Set());
+  const [reviewStart, setReviewStart] = useState(() => loadStart(classroomId));
+  const isNew = (s) => Boolean(reviewStart && s.reviewed_at && s.reviewed_at >= reviewStart);
   const timer = useRef(null);
   const lastStatus = useRef(new Map());
 
@@ -118,6 +136,9 @@ export default function StudentsPage() {
   }, [classroomId, loadStudents, poll]);
 
   const startReview = () => {
+    const started = new Date().toISOString();
+    saveStart(classroomId, started);
+    setReviewStart(started);
     setReviewError(null);
     setShowBanner(false);
     setRun({ status: "queued", done: 0, total: students ? students.length : 0 });
@@ -298,6 +319,11 @@ export default function StudentsPage() {
                         <span className={`pill pill-${s.review_status}`}>
                           {STATUS_LABEL[s.review_status] || s.review_status}
                         </span>
+                        {isNew(s) && (
+                          <span className="pill pill-new" title="Reviewed by the last Review class">
+                            New
+                          </span>
+                        )}
                       </td>
                       <td className="num">{s.finding_count}</td>
                       <td className="right link-cell">{canOpen && <span className="link-text">Open student →</span>}</td>
