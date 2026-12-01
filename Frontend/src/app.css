@@ -2024,3 +2024,19 @@ a.btn {
 .quad-table .num {
   text-align: right;
 }
+/* the global table rule (styles.css) sets min-width 620px and a grey header: not for these small tables */
+.quad-table,
+.evidence-table {
+  min-width: 0;
+}
+.quad-table th,
+.evidence-table th {
+  background: none;
+}
+.quad-table td,
+.quad-table th {
+  border-top: 0;
+}
+.quad-table td:first-child {
+  overflow-wrap: anywhere;
+}
