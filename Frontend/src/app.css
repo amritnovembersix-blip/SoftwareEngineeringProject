@@ -1904,8 +1904,8 @@ a.btn {
   text-align: right;
 }
 .quadrant {
+  display: block;
   width: 100%;
-  max-width: 720px;
   height: auto;
 }
 .quad-good {

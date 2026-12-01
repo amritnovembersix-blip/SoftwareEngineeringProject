@@ -64,8 +64,8 @@ function CalibrationRow({ level }) {
 /** Skills by average AI confidence (x) and teacher agreement (y); bubble size = findings. */
 function TrustQuadrant({ skills }) {
   const placed = skills.filter((s) => quadrantOf(s));
-  const W = 600;
-  const H = 360;
+  const W = 900; // wide, so the chart fills its card without growing too tall
+  const H = 400;
   const m = { l: 56, r: 16, t: 16, b: 44 };
   const x0 = 0.5;
   const x = (v) => m.l + ((Math.min(Math.max(v, x0), 1) - x0) / (1 - x0)) * (W - m.l - m.r);
