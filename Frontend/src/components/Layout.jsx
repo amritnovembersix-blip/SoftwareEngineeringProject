@@ -262,7 +262,7 @@ export default function Layout({ children }) {
       <aside className="side" aria-label="Main navigation">
         <Link to="/" className="side-brand">
           SASS
-          <span>Student Academic Support</span>
+          <span>Student Academic Support System</span>
         </Link>
 
         <nav className="side-nav">
