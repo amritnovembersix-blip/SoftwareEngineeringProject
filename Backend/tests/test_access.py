@@ -194,6 +194,7 @@ def test_each_class_says_where_its_reviews_came_from(world):
     assert any(c["review_source"] == "demo" for c in rows)  # fill-demo's English 9 classes
 
 
+
 @pytest.mark.parametrize(
     "endpoint, result_key",
     [
@@ -204,12 +205,37 @@ def test_each_class_says_where_its_reviews_came_from(world):
 def test_shared_student_explicit_other_classroom_is_hidden(
     world, endpoint, result_key
 ):
-    """A teacher must not see progress from another teacher's class."""
+    """Verify that shared students' classroom data stays private."""
 
-    student_id = world["demo_student"]
-    demo_class = world["demo_class"]
-    other_teacher = world["tokens"]["other"]
+    tokens = world["tokens"]
 
+    # Choose a classroom that actually contains concept data.
+    picked = db.query("""
+        SELECT cs.student_id, cs.classroom_id
+        FROM concept_status_latest cs
+        JOIN classroom c ON c.id = cs.classroom_id
+        WHERE c.teacher_id = 'demo-teacher'
+        ORDER BY cs.classroom_id, cs.student_id
+        LIMIT 1
+    """)
+
+    assert picked, "Expected demo concept data for authorization testing"
+
+    student_id = picked[0]["student_id"]
+    demo_class = picked[0]["classroom_id"]
+
+    def get_progress(headers):
+        response = client.get(
+            f"/students/{student_id}/{endpoint}",
+            params={"classroom_id": demo_class},
+            headers=headers,
+        )
+        assert response.status_code == 200
+
+        body = response.json()
+        return body[result_key] if result_key else body
+
+    # Temporarily enroll the student in the second teacher's class.
     db.execute(
         """
         INSERT INTO enrollment (classroom_id, student_id, start_date)
@@ -219,18 +245,13 @@ def test_shared_student_explicit_other_classroom_is_hidden(
     )
 
     try:
-        response = client.get(
-            f"/students/{student_id}/{endpoint}",
-            params={"classroom_id": demo_class},
-            headers=other_teacher,
+        # Prove that real data exists for the authorized teacher.
+        assert get_progress(tokens["demo"]), (
+            "Authorized teacher should see existing concept data"
         )
 
-        assert response.status_code == 200
-
-        if result_key:
-            assert response.json()[result_key] == []
-        else:
-            assert response.json() == []
+        # The other teacher must not see those classroom records.
+        assert get_progress(tokens["other"]) == []
 
     finally:
         db.execute(
