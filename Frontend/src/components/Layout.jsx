@@ -127,14 +127,114 @@ function SideLink({ to, children, end }) {
   );
 }
 
+const FILTER_AT = 9; // classes before the sidebar gets a "Find a class" box
+
+/** The class the page is about, from /classrooms/{id}/..., or null. */
+const classInPath = (pathname) => {
+  const m = /^\/classrooms\/([^/]+)/.exec(pathname);
+  return m ? decodeURIComponent(m[1]) : null;
+};
+
+function ClassLink({ c }) {
+  return (
+    <SideLink to={classPath(c.id)}>
+      {c.name}
+      {c.review_source === "demo" && (
+        <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
+      )}
+    </SideLink>
+  );
+}
+
+/**
+ * A teacher's classes, one collapsible group per course. Open by default: the course of the class
+ * being viewed, or the only course. With many classes, a filter box lists matching classes instead.
+ */
+function TeacherClasses({ classes, currentId }) {
+  const [query, setQuery] = useState("");
+  const [toggled, setToggled] = useState({}); // course key -> open, once the teacher clicks
+  const groups = groupByCourse(classes);
+  const currentKey = groups.find((g) => g.classes.some((c) => c.id === currentId))?.key;
+  const isOpen = (g) => toggled[g.key] ?? (groups.length === 1 || g.key === currentKey);
+  const q = query.trim().toLowerCase();
+  const matches = q ? classes.filter((c) => (c.name || "").toLowerCase().includes(q)) : null;
+
+  return (
+    <>
+      {classes.length >= FILTER_AT && (
+        <input
+          type="search"
+          className="side-search"
+          aria-label="Find a class"
+          placeholder="Find a class"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+      )}
+      {matches
+        ? matches.length
+          ? matches.map((c) => <ClassLink key={c.id} c={c} />)
+          : <span className="side-empty">No class matches</span>
+        : groups.map((g) => {
+            const open = isOpen(g);
+            return (
+              <div key={g.key} className="side-course" role="group" aria-label={g.label}>
+                <button
+                  type="button"
+                  className="side-course-name side-course-toggle"
+                  aria-expanded={open}
+                  onClick={() => setToggled((t) => ({ ...t, [g.key]: !open }))}
+                >
+                  <span aria-hidden="true">{open ? "▾" : "▸"}</span> {g.label}
+                  <span className="side-count">{g.classes.length}</span>
+                </button>
+                {open && g.classes.map((c) => <ClassLink key={c.id} c={c} />)}
+              </div>
+            );
+          })}
+    </>
+  );
+}
+
+/** The principal's view of the school: grade levels (each grade page lists its classes), plus the
+ * class being viewed under its grade so it's clear where you are. */
+function GradeLevels({ classes, currentId }) {
+  const grades = new Map();
+  for (const c of classes) {
+    if (!grades.has(c.grade_level)) grades.set(c.grade_level, []);
+    grades.get(c.grade_level).push(c);
+  }
+  return [...grades.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([grade, list]) => {
+      const current = list.find((c) => c.id === currentId);
+      return (
+        <div key={grade} className="side-grade">
+          <SideLink to={`/grades/${grade}`}>
+            Grade {grade}
+            <span className="side-count">
+              {list.length} {list.length === 1 ? "class" : "classes"}
+            </span>
+          </SideLink>
+          {current && (
+            <div className="side-sub">
+              <ClassLink c={current} />
+            </div>
+          )}
+        </div>
+      );
+    });
+}
+
 export default function Layout({ children }) {
   const navigate = useNavigate();
-  const { user, isAdmin, logout } = useAuth();
+  const { user, isAdmin, isStudent, logout } = useAuth();
   const [classes, setClasses] = useState([]);
   const [menuOpen, setMenuOpen] = useState(false);
   const location = useLocation();
 
   useEffect(() => {
+    if (isStudent) return undefined; // students don't browse classes
     let active = true;
     api
       .classrooms()
@@ -143,13 +243,14 @@ export default function Layout({ children }) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isStudent]);
 
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  const currentId = classInPath(location.pathname);
 
   const displayName = user?.name || user?.email || "Signed in";
   // The stored role stays "admin"; to teachers and principals it means the principal.
-  const roleLabel = isAdmin ? "Principal" : "Teacher";
+  const roleLabel = isAdmin ? "Principal" : isStudent ? "Student" : "Teacher";
 
   function logOut() {
     logout();
@@ -165,30 +266,25 @@ export default function Layout({ children }) {
         </Link>
 
         <nav className="side-nav">
-          <SideLink to="/" end>
-            Home
-          </SideLink>
+          {isStudent ? (
+            <SideLink to="/me">My progress</SideLink>
+          ) : (
+            <SideLink to="/" end>
+              Home
+            </SideLink>
+          )}
           <SideLink to="/help">How SASS works</SideLink>
+          <SideLink to="/standards">Standards</SideLink>
 
-          <div className="side-group">{isAdmin ? "All classes" : "My classes"}</div>
-          {classes.length === 0 && <span className="side-empty">No classes yet</span>}
-          {groupByCourse(classes).map((g) => (
-            <div key={g.key} className="side-course" role="group" aria-label={g.label}>
-              <div className="side-course-name">{g.label}</div>
-              {g.classes.map((c) => (
-                <SideLink key={c.id} to={classPath(c.id)}>
-                  {c.name}
-                  {c.review_source === "demo" && (
-                    <span className="side-badge" title="Made-up practice data, not real AI reviews">practice</span>
-                  )}
-                </SideLink>
-              ))}
-            </div>
-          ))}
+          {!isStudent && <div className="side-group">{isAdmin ? "Grade levels" : "My classes"}</div>}
+          {!isStudent && classes.length === 0 && <span className="side-empty">No classes yet</span>}
+          {!isStudent && isAdmin && <GradeLevels classes={classes} currentId={currentId} />}
+          {!isStudent && !isAdmin && <TeacherClasses classes={classes} currentId={currentId} />}
 
           {classes.length > 0 && <div className="side-group">Analysis</div>}
           {classes.length > 0 && !isAdmin && <SideLink to="/assignments">Assignments</SideLink>}
           {classes.length >= 2 && <SideLink to="/compare">Compare classes</SideLink>}
+          {isAdmin && <SideLink to="/review-quality">Review quality</SideLink>}
         </nav>
 
         <p className="side-foot">Student IDs are anonymous. Essay text is never stored.</p>
@@ -200,7 +296,7 @@ export default function Layout({ children }) {
             ☰
           </button>
           <span className="topbar-spacer" />
-          <NotificationBell />
+          {!isStudent && <NotificationBell />}
           <div className="user-chip">
             <span className="avatar" aria-hidden="true">
               {displayName.trim().charAt(0).toUpperCase()}

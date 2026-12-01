@@ -95,7 +95,7 @@ const STATUS_FALLBACK = {
 export const STATUS_HELP = {
   needs_attention: "Struggling: needed support (Developing or Beginning) on 2 of their last 3 pieces of work",
   emerging: "Getting there: not struggling, but not consistently strong yet",
-  secure: "Has it: met the standard on their recent work and showed it as a strength",
+  secure: "Has it: met the standard on 2 of their last 3 pieces of work",
   too_little_evidence: "Not enough reviewed work yet to tell (fewer than 2 pieces)",
 };
 
@@ -170,7 +170,12 @@ export function SkillName({ code, name, strand, compact = false, showCode = fals
       <span className="skill-title">{name || code}</span>
       {g && <span className="skill-grade">{compact ? `Gr ${g}` : `Grade ${g} level`}</span>}
       {!compact && strand && <span className="skill-strand">{strand}</span>}
-      {showCode && code && <span className="skill-code">{code}</span>}
+      {showCode && code && (
+        // the code opens the standards page on that standard
+        <Link className="skill-code" to={`/standards?q=${encodeURIComponent(code)}`} onClick={(e) => e.stopPropagation()}>
+          {code}
+        </Link>
+      )}
     </span>
   );
 }

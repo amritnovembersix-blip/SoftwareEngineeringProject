@@ -62,11 +62,10 @@ describe("FindingCard (read-only)", () => {
     expect(screen.queryByRole("button", { name: /Save answer/ })).not.toBeInTheDocument();
   });
 
-  it("shows the standard on request", async () => {
-    const user = userEvent.setup();
+  it("shows the standard without a click", () => {
     inRouter(<FindingCard finding={finding} />);
-    await user.click(screen.getByRole("button", { name: "What does this standard say?" }));
-    expect(screen.getByText("Apply standard English grammar")).toBeInTheDocument();
+    expect(screen.getByText(/Apply standard English grammar/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /standard say/ })).not.toBeInTheDocument();
   });
 });
 
@@ -260,7 +259,6 @@ describe("the whole standard on a finding", () => {
       />
     );
     expect(screen.getByText("Use subject/verb agreement in sentences")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "What does this standard say?" }));
     expect(
       screen.getByText(/apply standard English grammar to: use subject\/verb agreement in sentences/)
     ).toBeInTheDocument();

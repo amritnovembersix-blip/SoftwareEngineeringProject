@@ -21,6 +21,8 @@ export function summarizeConcepts(byStudent) {
           skill_code: c.skill_code,
           strand: c.strand,
           concept_name: c.concept_name,
+          concept_description: c.concept_description || null,
+          parts: c.parts || [],
           counts: Object.fromEntries(STATUSES.map((k) => [k, 0])),
           students: Object.fromEntries(STATUSES.map((k) => [k, []])),
           trends: { improving: 0, steady: 0, declining: 0, unclear: 0 },
@@ -28,6 +30,8 @@ export function summarizeConcepts(byStudent) {
         };
         concepts.set(c.concept_code, s);
       }
+      if (!s.concept_description && c.concept_description) s.concept_description = c.concept_description;
+      if (!s.parts.length && c.parts?.length) s.parts = c.parts;
       if (s.counts[c.status] !== undefined) {
         s.counts[c.status] += 1;
         s.students[c.status].push(studentId);

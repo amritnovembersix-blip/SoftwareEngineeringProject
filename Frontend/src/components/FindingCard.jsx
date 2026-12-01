@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { ConfidenceBadge, SkillName, SupportChip } from "./ui.jsx";
 
 // Plain words for the AI's pattern and skill-state tags.
@@ -25,7 +24,6 @@ export function StandardDetail({ detail }) {
 }
 
 export default function FindingCard({ finding: f, showSkill = true }) {
-  const [showStandard, setShowStandard] = useState(false);
   const roots = f.root_causes || [];
 
   return (
@@ -74,19 +72,9 @@ export default function FindingCard({ finding: f, showSkill = true }) {
         </div>
       )}
 
-      <button
-        type="button"
-        className="btn-link-inline small"
-        aria-expanded={showStandard}
-        onClick={() => setShowStandard((s) => !s)}
-      >
-        {showStandard ? "Hide what the standard says" : "What does this standard say?"}
-      </button>
-      {showStandard && (
-        <p className="standard">
-          <strong>Missouri standard {f.standard_code}:</strong> {fullStandard(f.standard_description, f.standard_detail)}
-        </p>
-      )}
+      <p className="standard">
+        <strong>Missouri standard {f.standard_code}:</strong> {fullStandard(f.standard_description, f.standard_detail)}
+      </p>
     </article>
   );
 }

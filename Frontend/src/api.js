@@ -81,6 +81,7 @@ export function toSessionUser(u) {
     name: u?.display_name,
     role: (u?.role || "").toLowerCase(),
     teacher_id: u?.teacher_id ?? null,
+    student_id: u?.student_id ?? null, // student accounts
   };
 }
 
@@ -184,14 +185,36 @@ export const api = {
       "GET",
       `/students/${enc(studentId)}/concept-history${qs({ classroom_id: classroomId, concept_code: conceptCode })}`
     ),
-  findings: (studentId, assignmentId) =>
-    request("GET", `/students/${enc(studentId)}/findings${qs({ assignment_id: assignmentId })}`),
-  strengths: (studentId, assignmentId) =>
-    request("GET", `/students/${enc(studentId)}/strengths${qs({ assignment_id: assignmentId })}`),
+  // { classroomId }: only that class's work
+  findings: (studentId, assignmentId, { classroomId } = {}) =>
+    request("GET", `/students/${enc(studentId)}/findings${qs({ assignment_id: assignmentId, classroom_id: classroomId })}`),
+  strengths: (studentId, assignmentId, { classroomId } = {}) =>
+    request("GET", `/students/${enc(studentId)}/strengths${qs({ assignment_id: assignmentId, classroom_id: classroomId })}`),
+  assignments: (classroomId) => request("GET", `/classrooms/${enc(classroomId)}/assignments`),
+  respondToFinding: (findingId, body) => request("POST", `/findings/${enc(findingId)}/responses`, { body }),
+  assignmentSummary: (classroomId, assignmentId) =>
+    request("GET", `/classrooms/${enc(classroomId)}/assignments/${enc(assignmentId)}/summary`),
 
   // Peer tutoring (FR7)
   peerPairs: (classroomId) => request("GET", `/classrooms/${enc(classroomId)}/peer-pairs`),
-  decidePair: (pairId, status) => request("PATCH", `/peer-pairs/${enc(pairId)}`, { body: { status } }),
+  // `from`: the status the teacher saw, to end an approved pair or undo a decision
+  decidePair: (pairId, status, from) =>
+    request("PATCH", `/peer-pairs/${enc(pairId)}`, { body: from ? { status, from } : { status } }),
+
+  // Meetings (FR6 teacher side)
+  meetings: (classroomId) => request("GET", `/classrooms/${enc(classroomId)}/meetings`),
+  studentMeetings: (studentId) => request("GET", `/students/${enc(studentId)}/meetings`),
+  scheduleMeeting: (body) => request("POST", "/meetings", { body }),
+  cancelMeeting: (id) => request("PATCH", `/meetings/${enc(id)}`, { body: { status: "cancelled" } }),
+
+  // Principal
+  principalOverview: () => request("GET", "/principal/overview"),
+  reviewQuality: (classroomId) => request("GET", `/principal/review-quality${qs({ classroom_id: classroomId })}`),
+  gradeClasses: (grade, subject = "ela") => request("GET", `/grade-levels/${enc(grade)}/classes${qs({ subject })}`),
+
+  // Standards reference
+  standards: ({ grade, strand, q, reviewable, limit } = {}) =>
+    request("GET", `/standards${qs({ grade, strand, q, reviewable, limit })}`),
 
   // Review class
   startReview: (classroomId) => request("POST", `/classrooms/${enc(classroomId)}/reviews`),

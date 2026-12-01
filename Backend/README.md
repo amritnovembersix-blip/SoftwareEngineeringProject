@@ -26,7 +26,7 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/students/{id}/concepts` | Status on every skill (FR6) | Student skill status (FR6) |
 | GET | `/students/{id}/concept-history` | Each skill's level over time | Student skill status (FR6) |
 | GET | `/classrooms/{id}/peer-pairs` | Suggested peer tutoring pairs (FR7) | Peer tutoring pairs (FR7) |
-| PATCH | `/peer-pairs/{id}` | Approve or reject a pair. with `from` (the status the teacher saw), end an approved pair (`rejected`) or put a decided one back to `suggested`; 409 if `from` is stale | Peer tutoring pairs (FR7) |
+| PATCH | `/peer-pairs/{id}` | Approve or reject a pair. With `from` (the status the teacher saw), end an approved pair (`rejected`) or put a decided one back to `suggested`; 409 if `from` is stale | Peer tutoring pairs (FR7) |
 | POST | `/meetings` | schedule a meeting with a student (FR6, teacher side) | `app/routers/meetings.py` |
 | GET | `/classrooms/{id}/meetings` | a class's meetings, upcoming first | `app/routers/meetings.py` |
 | GET | `/students/{id}/meetings` | one student's meetings (a student reads their own) | `app/routers/meetings.py` |
@@ -36,6 +36,7 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/classrooms/{id}/assignments/{assignment_id}/summary` | one assignment's type, module, focus skills and per-skill student counts (meets, growth area, not evident) | `app/routers/assignments.py` |
 | GET | `/standards` | the full state standards, searchable (`?grade=&strand=&q=&reviewable=`) | `app/routers/standards.py` |
 | GET | `/grade-levels/{grade}/classes` | every class in a grade side by side (`?subject=ela`) | `app/routers/principal.py` |
+| GET | `/principal/review-quality` | How sure the AI is and how teachers answered: findings and answers per confidence level and per skill, simulated (LLM teacher) answers counted apart (`?classroom_id=`) | `app/routers/principal.py` |
 | GET | `/classrooms/{id}/concept-weeks` | Heatmap: skills × weeks | Class views |
 | GET | `/classrooms/{id}/reteach-groups` | Students who share a root gap | Class views |
 | GET | `/comparison?classrooms=a,b` | Two classes side by side | Class views |
@@ -68,6 +69,7 @@ pip install -e "AgenticAI[dev]" -e "AgenticLab[dev]" -e "Backend[dev]"
 DATA_DIR=../AgenticLab/data/synthetic python -m agentic seed-demo --classroom 1.01   # MVP class: 20 students, not reviewed yet
 python -m agentic_lab fill-demo                # English 9 Period 1 and 2: 18 students each,
                                                # 11 weeks of reviews and Justin's analysis
+python -m agentic load-standards --reference   # full state standards for the Standards page (no API key)
 ```
 
 `fill-demo` replaced `Backend/scripts/fill_demo_data.sh`, which was removed. To put the MVP class
@@ -81,6 +83,10 @@ cp .env.example .env
 python -c "import secrets; print(secrets.token_urlsafe(48))"   # paste as JWT_SECRET in .env
 python scripts/create_user.py --email admin@sass.test --name "Admin" --role admin
 python scripts/create_user.py --email teacher@sass.test --name "Ms. Rivera" --role teacher --teacher-id demo-teacher
+# a student login (FR8): any student id from the class, e.g.
+#   psql ... -c "SELECT student_id FROM enrollment WHERE classroom_id = 'classroom_2.00-control' LIMIT 1;"
+python scripts/create_user.py --email student@sass.test --name "Student" --role student --student-id <student id>
+python scripts/load_assignment_info.py ../AgenticLab/data/synthetic/curricula/ela9-v2   # units and focus skills
 ```
 
 **4. Run** (the agentic service on 8000 is only needed for "Review class"):

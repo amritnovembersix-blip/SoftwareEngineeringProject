@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { api, formatDate, formatWeek, shortId } from "../api.js";
-import { Sparkline } from "../components/charts.jsx";
-import FindingCard, { StandardDetail, sentenceCase } from "../components/FindingCard.jsx";
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { api, formatDate, formatWeek, getUser, shortId } from "../api.js";
+import { Sparkline, StrandRadar } from "../components/charts.jsx";
+import { StandardDetail } from "../components/FindingCard.jsx";
 import {
   ConceptStatus,
   ConfidenceBadge,
@@ -15,7 +15,6 @@ import {
   StatCard,
   Status,
   StatusLegend,
-  SupportChip,
   TabNav,
   TrendArrow,
   WhyEarlierGrades,
@@ -23,7 +22,10 @@ import {
   gradeOf,
   studentPath,
 } from "../components/ui.jsx";
-import { conceptDescriptions } from "./standards.js";
+import ConceptStandard from "../components/ConceptStandard.jsx";
+import FindingsTab from "./FindingsTab.jsx";
+import MeetingsCard from "../components/MeetingsCard.jsx";
+import PeerTutoringCard from "../components/PeerTutoringCard.jsx";
 
 const basisText = (basis) => {
   const m = /^(\d+)\/(\d+)$/.exec(basis || "");
@@ -60,12 +62,35 @@ export function studentSummary(concepts) {
 
 // ---------- Skills tab: GET /students/{id}/concepts + /concept-history ----------
 
-function SkillsTab({ studentId, classroomId, concepts, descriptions = {} }) {
+const STATUS_RANK = { needs_attention: 0, emerging: 1, secure: 2, too_little_evidence: 3 };
+const gradeNum = (code) => parseInt(String(code || "").split(".")[0], 10) || 0;
+const nameOf = (c) => c.concept_name || c.concept_code;
+
+/**
+ * Skills in the order the teacher picked: "help" (needs attention, then emerging, secure and not enough
+ * work; within each, the lower level first), "grade" (lowest grade level first) or "name" (A to Z).
+ */
+export function sortSkills(list, by = "help") {
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b)) || a.concept_code.localeCompare(b.concept_code);
+  const cmp = {
+    help: (a, b) =>
+      (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9) ||
+      (b.current_level ?? -1) - (a.current_level ?? -1) ||
+      byName(a, b),
+    grade: (a, b) => gradeNum(a.concept_code) - gradeNum(b.concept_code) || byName(a, b),
+    name: byName,
+  }[by] || byName;
+  return [...list].sort(cmp);
+}
+
+function SkillsTab({ studentId, classroomId, concepts }) {
   const [history, setHistory] = useState(null);
   // Open on what needs attention first, when there is any (a student can have ~90 skills).
   const [status, setStatus] = useState(() => (concepts?.summary?.needs_attention ? "needs_attention" : "all"));
   const [strand, setStrand] = useState("");
   const [open, setOpen] = useState(null);
+  const [sortBy, setSortBy] = useState("help");
+  const [showNoData, setShowNoData] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -84,7 +109,13 @@ function SkillsTab({ studentId, classroomId, concepts, descriptions = {} }) {
   );
   const list = concepts?.concepts || [];
   const strands = [...new Set(list.map((c) => c.strand).filter(Boolean))].sort();
-  const shown = list.filter((c) => (status === "all" || c.status === status) && (!strand || c.strand === strand));
+  const matching = sortSkills(
+    list.filter((c) => (status === "all" || c.status === status) && (!strand || c.strand === strand)),
+    sortBy
+  );
+  // Under "All skills", the ones without enough work wait at the bottom behind a button.
+  const noData = status === "all" ? matching.filter((c) => c.status === "too_little_evidence") : [];
+  const shown = noData.length && !showNoData ? matching.filter((c) => c.status !== "too_little_evidence") : matching;
   const sum = concepts?.summary || {};
 
   if (!list.length) {
@@ -115,6 +146,14 @@ function SkillsTab({ studentId, classroomId, concepts, descriptions = {} }) {
                 {s}
               </option>
             ))}
+          </select>
+        </label>
+        <label className="field-inline">
+          Sort
+          <select value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+            <option value="help">Needs help first</option>
+            <option value="grade">Grade level</option>
+            <option value="name">Skill name</option>
           </select>
         </label>
       </div>
@@ -166,11 +205,8 @@ function SkillsTab({ studentId, classroomId, concepts, descriptions = {} }) {
                   {isOpen && (
                     <tr className="detail-row">
                       <td colSpan={6}>
-                        {descriptions[c.concept_code] && (
-                          <p className="small">
-                            <strong>Missouri standard {c.concept_code}:</strong> {descriptions[c.concept_code]}
-                          </p>
-                        )}
+                        <p className="small strong">Missouri standard {c.concept_code}</p>
+                        <ConceptStandard description={c.concept_description} parts={c.parts} />
                         {p && p.length ? (
                           <ol className="points-list">
                             {p.map((pt) => (
@@ -190,10 +226,21 @@ function SkillsTab({ studentId, classroomId, concepts, descriptions = {} }) {
                 </FragmentRow>
               );
             })}
-            {shown.length === 0 && (
+            {shown.length === 0 && !noData.length && (
               <tr>
                 <td colSpan={6} className="empty-row">
                   No skills match.
+                </td>
+              </tr>
+            )}
+            {noData.length > 0 && (
+              <tr>
+                <td colSpan={6}>
+                  <button type="button" className="btn-link-inline small" onClick={() => setShowNoData((v) => !v)}>
+                    {showNoData
+                      ? "Hide the skills without enough work yet"
+                      : `Show ${noData.length} ${noData.length === 1 ? "skill" : "skills"} without enough work yet`}
+                  </button>
                 </td>
               </tr>
             )}
@@ -211,169 +258,9 @@ function FragmentRow({ children }) {
   return <>{children}</>;
 }
 
-// ---------- Findings tab: GET /students/{id}/findings (read-only) ----------
+// ---------- Findings tab: pages/FindingsTab.jsx ----------
 
-const SUPPORT_RANK = { approaching: 1, developing: 2, beginning: 3 };
-const SUPPORT_KEY = ["", "approaching", "developing", "beginning"];
-
-/**
- * Findings grouped by skill name, most serious first: [{ name, strand, grades, findings,
- * worst ("beginning" | "developing" | "approaching" | null), problems: [{ text, count }] }].
- * `problems` counts each finding's condition ("unclear opening" x3), most common first.
- */
-export function groupFindings(findings) {
-  const groups = new Map();
-  for (const f of findings || []) {
-    const name = f.concept || f.standard_code;
-    if (!groups.has(name)) groups.set(name, { name, strand: f.strand, grades: [], findings: [], rank: 0, counts: new Map() });
-    const g = groups.get(name);
-    g.findings.push(f);
-    const grade = gradeOf(f.standard_code);
-    if (grade && !g.grades.includes(grade)) g.grades.push(grade);
-    g.rank = Math.max(g.rank, SUPPORT_RANK[f.support_level] || 0);
-    if (f.condition) g.counts.set(f.condition, (g.counts.get(f.condition) || 0) + 1);
-  }
-  const num = (x) => parseInt(x, 10) || 0;
-  return [...groups.values()]
-    .map(({ counts, rank, ...g }) => ({
-      ...g,
-      grades: g.grades.sort((a, b) => num(a) - num(b)),
-      worst: SUPPORT_KEY[rank] || null,
-      rank,
-      problems: [...counts.entries()]
-        .map(([text, count]) => ({ text, count }))
-        .sort((a, b) => b.count - a.count || a.text.localeCompare(b.text)),
-    }))
-    .sort((a, b) => b.rank - a.rank || b.findings.length - a.findings.length || a.name.localeCompare(b.name));
-}
-
-function FindingGroup({ group, open }) {
-  return (
-    <details className="card finding-group" open={open}>
-      <summary>
-        <span className="finding-group-title">
-          <span className="finding-group-caret" aria-hidden="true">▸</span>
-          <span className="skill-name">
-            <span className="skill-title">{group.name}</span>
-            {group.grades.length > 0 && (
-              <span className="skill-grade">
-                {group.grades.length === 1 ? "Grade" : "Grades"} {group.grades.join(", ")}
-              </span>
-            )}
-            {group.strand && <span className="skill-strand">{group.strand}</span>}
-          </span>
-          {group.worst && <SupportChip supportLevel={group.worst} />}
-        </span>
-        <span className="finding-group-count">
-          {group.findings.length} {group.findings.length === 1 ? "thing" : "things"} flagged
-        </span>
-        {group.problems.length > 0 && (
-          <span className="finding-group-problems">
-            {group.problems.slice(0, 5).map((p) => (
-              <span key={p.text} className="problem-chip">
-                {sentenceCase(p.text)}
-                {p.count > 1 && <strong> ×{p.count}</strong>}
-              </span>
-            ))}
-          </span>
-        )}
-      </summary>
-      <div className="finding-group-body">
-        {group.findings.map((f) => (
-          <FindingCard key={f.id} finding={f} />
-        ))}
-      </div>
-    </details>
-  );
-}
-
-function FindingsTab({ findings }) {
-  const assignments = useMemo(() => {
-    const seen = new Map();
-    for (const f of findings || []) {
-      if (!seen.has(f.assignment_id)) {
-        seen.set(f.assignment_id, { id: f.assignment_id, title: f.assignment_title, submitted_at: f.submitted_at, n: 0 });
-      }
-      seen.get(f.assignment_id).n += 1;
-    }
-    return [...seen.values()]; // newest first (backend order)
-  }, [findings]);
-
-  // The assignment lives in the URL (?assignment=) so the class list can link straight to it.
-  // Unknown or missing: the student's latest assignment.
-  const [params, setParams] = useSearchParams();
-  const wanted = params.get("assignment");
-  const assignment =
-    wanted === "all" || assignments.some((a) => a.id === wanted) ? wanted : assignments[0]?.id || "";
-  const setAssignment = (id) => setParams({ assignment: id }, { replace: true });
-  const current = assignments.find((a) => a.id === assignment);
-  const [confidence, setConfidence] = useState("");
-
-  if (!findings?.length) {
-    return <EmptyState title="Nothing flagged">The AI didn't flag anything in this student's reviewed work.</EmptyState>;
-  }
-
-  const inAssignment = findings.filter((f) => !assignment || assignment === "all" || f.assignment_id === assignment);
-  const shown = inAssignment.filter((f) => !confidence || f.confidence_label === confidence);
-  const groups = groupFindings(shown);
-  const top = groupFindings(shown.map((f) => ({ ...f, concept: "all" })))[0]?.problems[0]; // across every skill
-
-  return (
-    <div className="stack">
-      <div className="toolbar card">
-        <label className="field-inline">
-          Assignment
-          <select aria-label="Assignment" value={assignment} onChange={(e) => setAssignment(e.target.value)}>
-            <option value="all">All assignments ({findings.length})</option>
-            {assignments.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.title} ({a.n})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="field-inline">
-          How sure the AI is
-          <select value={confidence} onChange={(e) => setConfidence(e.target.value)}>
-            <option value="">Any</option>
-            <option value="High">High</option>
-            <option value="Medium">Medium</option>
-            <option value="Low">Low</option>
-          </select>
-        </label>
-        <span className="small muted">
-          Showing {shown.length} of {inAssignment.length}
-        </span>
-      </div>
-      {current && (
-        <h2 className="section-title">
-          {current.title} <span className="muted small">· submitted {formatDate(current.submitted_at)}</span>
-        </h2>
-      )}
-      <PageGuide>
-        What the AI noticed this student could improve, grouped by skill, most serious first. Click a skill to see each
-        problem and the paragraph where the AI saw it. These are AI suggestions, not grades: check them against the
-        student's work before acting on them.
-      </PageGuide>
-      {shown.length === 0 && <p className="notice">No findings match these filters.</p>}
-      {groups.length > 0 && (
-        <p className="summary-sentence">
-          {shown.length} {shown.length === 1 ? "thing" : "things"} flagged in {groups.length}{" "}
-          {groups.length === 1 ? "skill" : "skills"}.
-          {top && (
-            <>
-              {" "}Most common problem: <strong>{sentenceCase(top.text)}</strong>
-              {top.count > 1 ? ` (${top.count} times)` : ""}.
-            </>
-          )}
-        </p>
-      )}
-      {groups.map((g, i) => (
-        <FindingGroup key={g.name} group={g} open={groups.length === 1 || (i === 0 && g.findings.length <= 5)} />
-      ))}
-    </div>
-  );
-}
+export { groupFindings } from "./findings.js";
 
 // ---------- Strengths tab: GET /students/{id}/strengths ----------
 
@@ -414,11 +301,22 @@ function StrengthsTab({ strengths }) {
 
 // ---------- page ----------
 
-export default function StudentPage() {
-  const { classroomId, studentId } = useParams();
+/**
+ * One student's page. A teacher or principal reaches it from a class; a student account
+ * gets it as "My progress" with `studentMode`: no class breadcrumb, no previous/next, no class list call.
+ */
+export default function StudentPage({ studentId: sid, classroomId: cid, studentMode = false, basePath } = {}) {
+  const params = useParams();
+  const classroomId = cid ?? params.classroomId;
+  const studentId = sid ?? params.studentId;
   const navigate = useNavigate();
   const [concepts, setConcepts] = useState(null);
   const [findings, setFindings] = useState(null);
+  // keep a saved answer on the page without reloading every finding
+  const answered = (id, saved) =>
+    setFindings((prev) =>
+      (prev || []).map((f) => (f.id === id ? { ...f, teacher_response: saved, is_draft: false } : f))
+    );
   const [strengths, setStrengths] = useState(null);
   const [classroom, setClassroom] = useState(null);
   const [classmates, setClassmates] = useState([]);
@@ -430,7 +328,11 @@ export default function StudentPage() {
     setFindings(null);
     setStrengths(null);
     setError(null);
-    Promise.all([api.concepts(studentId, classroomId), api.findings(studentId), api.strengths(studentId)])
+    Promise.all([
+      api.concepts(studentId, classroomId),
+      api.findings(studentId, undefined, { classroomId }), // this class's work only
+      api.strengths(studentId, undefined, { classroomId }),
+    ])
       .then(([c, f, s]) => {
         if (!active) return;
         setConcepts(c);
@@ -446,6 +348,7 @@ export default function StudentPage() {
   }, [studentId, classroomId]);
 
   useEffect(() => {
+    if (studentMode) return undefined; // the class list is teacher-only
     let active = true;
     Promise.all([api.classrooms(), api.students(classroomId)])
       .then(([rows, studs]) => {
@@ -457,34 +360,40 @@ export default function StudentPage() {
     return () => {
       active = false;
     };
-  }, [classroomId]);
+  }, [classroomId, studentMode]);
 
   const index = classmates.indexOf(studentId);
   const prev = index > 0 ? classmates[index - 1] : null;
   const next = index >= 0 && index < classmates.length - 1 ? classmates[index + 1] : null;
-  const base = studentPath(classroomId, studentId);
+  const base = basePath ?? studentPath(classroomId, studentId);
   const sum = concepts?.summary || {};
   const lastReviewed = findings?.length ? findings[0].submitted_at : null;
 
   return (
     <div className="page-wrap">
-      <nav className="crumbs" aria-label="Breadcrumb">
-        <Link to="/">Home</Link> <span aria-hidden="true">/</span>{" "}
-        <Link to={classPath(classroomId)}>{classroom?.name || "Class"}</Link> <span aria-hidden="true">/</span>{" "}
-        <span>Student {shortId(studentId)}</span>
-      </nav>
+      {!studentMode && (
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <Link to="/">Home</Link> <span aria-hidden="true">/</span>{" "}
+          <Link to={classPath(classroomId)}>{classroom?.name || "Class"}</Link> <span aria-hidden="true">/</span>{" "}
+          <span>Student {shortId(studentId)}</span>
+        </nav>
+      )}
 
       <header className="page-head row-between wrap">
         <div>
-          <h1>
-            Student <span className="mono" title="Anonymous student ID: names are never stored">{shortId(studentId)}</span>
-          </h1>
+          {studentMode ? (
+            <h1>My progress</h1>
+          ) : (
+            <h1>
+              Student <span className="mono" title="Anonymous student ID: names are never stored">{shortId(studentId)}</span>
+            </h1>
+          )}
           <p className="muted small">
             {concepts?.as_of ? `Analysis as of ${formatDate(concepts.as_of)}` : ""}
             {lastReviewed ? ` · last work submitted ${formatDate(lastReviewed)}` : ""}
           </p>
         </div>
-        {classmates.length > 1 && index >= 0 && (
+        {!studentMode && classmates.length > 1 && index >= 0 && (
           <nav className="pager" aria-label="Other students">
             <button type="button" className="btn btn-sm" disabled={!prev} onClick={() => navigate(studentPath(classroomId, prev))}>
               ← Previous
@@ -504,17 +413,23 @@ export default function StudentPage() {
       <Status loading={!concepts && !error} error={error}>
         {concepts && (
           <>
-            <section className="card stack" aria-label="Student summary">
-              <p className="summary-sentence">{studentSummary(concepts)}</p>
-              <div className="stat-row">
-                <StatCard
-                  label="Needs attention"
-                  value={sum.needs_attention ?? 0}
-                  hint="skills they're struggling with"
-                  tone={sum.needs_attention ? "warn" : undefined}
-                />
-                <StatCard label="Emerging" value={sum.emerging ?? 0} hint="skills they're getting there on" />
-                <StatCard label="Secure" value={sum.secure ?? 0} hint="skills they have down" tone="ok" />
+            <section className="card student-summary" aria-label="Student summary">
+              <div className="student-summary-main">
+                <p className="summary-sentence">{studentSummary(concepts)}</p>
+                <div className="stat-row stat-row-compact">
+                  <StatCard
+                    label="Needs attention"
+                    value={sum.needs_attention ?? 0}
+                    hint="skills they're struggling with"
+                    tone={sum.needs_attention ? "warn" : undefined}
+                  />
+                  <StatCard label="Emerging" value={sum.emerging ?? 0} hint="skills they're getting there on" />
+                  <StatCard label="Secure" value={sum.secure ?? 0} hint="skills they have down" tone="ok" />
+                </div>
+              </div>
+              <div className="student-summary-chart">
+                <h2 className="small strong">Level by area</h2>
+                <StrandRadar concepts={concepts.concepts} size={250} />
               </div>
             </section>
 
@@ -524,6 +439,12 @@ export default function StudentPage() {
                 { to: base, label: "Skills", end: true },
                 { to: `${base}/findings`, label: "Flagged this term", count: findings?.length },
                 { to: `${base}/strengths`, label: "Strengths", count: strengths?.length },
+                ...(studentMode
+                  ? []
+                  : [
+                      { to: `${base}/peer-tutoring`, label: "Peer tutoring" },
+                      { to: `${base}/meetings`, label: "Meetings" },
+                    ]),
               ]}
             />
 
@@ -535,12 +456,45 @@ export default function StudentPage() {
                     studentId={studentId}
                     classroomId={classroomId}
                     concepts={concepts}
-                    descriptions={conceptDescriptions(findings, strengths)}
                   />
                 }
               />
-              <Route path="findings" element={<FindingsTab findings={findings} />} />
+              <Route
+                path="findings"
+                element={
+                  <FindingsTab
+                    findings={findings}
+                    canRespond={!studentMode && getUser()?.role === "teacher"}
+                    onAnswered={answered}
+                  />
+                }
+              />
               <Route path="strengths" element={<StrengthsTab strengths={strengths} />} />
+              {!studentMode && (
+                <Route
+                  path="peer-tutoring"
+                  element={
+                    <PeerTutoringCard
+                      classroomId={classroomId}
+                      studentId={studentId}
+                      canDecide={getUser()?.role === "teacher"}
+                    />
+                  }
+                />
+              )}
+              {!studentMode && (
+                <Route
+                  path="meetings"
+                  element={
+                    <MeetingsCard
+                      studentId={studentId}
+                      classroomId={classroomId}
+                      concepts={concepts.concepts}
+                      canSchedule={getUser()?.role === "teacher"}
+                    />
+                  }
+                />
+              )}
               <Route path="*" element={<Navigate to={base} replace />} />
             </Routes>
           </>

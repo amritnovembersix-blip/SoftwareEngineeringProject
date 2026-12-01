@@ -11,6 +11,7 @@ import {
   classPath,
   gradeOf,
 } from "../../components/ui.jsx";
+import ConceptStandard from "../../components/ConceptStandard.jsx";
 import { summarizeConcepts } from "./summarize.js";
 
 const TOP_GAPS = 5;
@@ -100,6 +101,7 @@ export default function OverviewTab({ ctx }) {
                         <div className="gap-head">
                           <SkillName code={g.concept_code} name={g.concept_name || g.skill_code} strand={g.strand} />
                         </div>
+                        <ConceptStandard description={g.concept_description} parts={g.parts} />
                         <p className="gap-count">
                           <strong>
                             {g.counts.needs_attention} of {summary.studentsWithEvidence}
@@ -166,7 +168,9 @@ export default function OverviewTab({ ctx }) {
                               <td>
                                 <StudentLink classroomId={classroomId} studentId={s.student_id} />
                               </td>
-                              <td className="num">{s.concepts.length}</td>
+                              <td className="num" title={`${s.concepts.length} standards across grade levels`}>
+                                {groups.length}
+                              </td>
                               <td>
                                 <div className="code-row">
                                   {(open ? groups : groups.slice(0, SKILLS_SHOWN)).map((g) => (
