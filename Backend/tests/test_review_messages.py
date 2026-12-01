@@ -23,7 +23,7 @@ def run(status, total=18, completed=0, skipped=0, error=None, paused=None):
 def test_running():
     d = describe(run("running", completed=5, skipped=2))
     assert (d["done"], d["failed"], d["not_started"], d["quota_reached"]) == (7, 0, 0, False)
-    assert d["message"] == "Reviewing… 7 of 18 done."
+    assert d["message"] == "Reviewing 16 new essays… 5 of 16 done (2 were already reviewed)."
 
 
 def test_all_done():
@@ -115,3 +115,8 @@ def test_a_new_essay_failed_while_the_rest_were_already_reviewed():
                   "skipped_count": 395})
     assert d["message"] == ("0 of 1 new essay reviewed, 1 failed (395 were already reviewed). "
                             "Click Review class again to retry; reviewed essays are kept.")
+
+
+def test_running_counts_only_the_new_essays():
+    d = describe({**run("running", total=396, completed=0), "skipped_count": 395})
+    assert d["message"] == "Reviewing 1 new essay… 0 of 1 done (395 were already reviewed)."

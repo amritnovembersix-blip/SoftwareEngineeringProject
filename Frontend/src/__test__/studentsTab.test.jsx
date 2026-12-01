@@ -90,4 +90,20 @@ describe("Students tab after a class review", () => {
     expect(screen.getByText("bbbbbbbb")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show everyone" })).toBeNull();
   });
+
+  it("the progress bar counts only the new essays and shows how long it has been running", async () => {
+    show([row("aaaaaaaa1111", "not_reviewed")]);
+    api.startReview.mockResolvedValue({ run_id: "r1" });
+    api.reviewProgress.mockResolvedValue({
+      run_id: "r1", status: "running", done: 395, total: 396, completed: 0, skipped: 395, failed: 0,
+      message: "Reviewing 1 new essay… 0 of 1 done (395 were already reviewed).",
+    });
+    await screen.findByText("aaaaaaaa");
+    await userEvent.setup().click(screen.getByRole("button", { name: /Review class/ }));
+    const bar = await screen.findByRole("progressbar");
+    expect(bar.getAttribute("aria-valuenow")).toBe("0");
+    expect(bar.getAttribute("aria-valuemax")).toBe("1");
+    expect(screen.getByText(/0 of 1 new/)).toBeTruthy();
+    expect(screen.getByText(/elapsed/)).toBeTruthy();
+  });
 });

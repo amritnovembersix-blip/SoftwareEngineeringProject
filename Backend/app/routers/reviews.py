@@ -49,7 +49,10 @@ def describe(run: dict) -> dict:
 
     essays = "essay" if total == 1 else "essays"
     new = total - skipped  # essays this run had to review (the rest were reviewed before)
-    if not finished:
+    if not finished and skipped:
+        message = (f"Reviewing {new} new {'essay' if new == 1 else 'essays'}… {completed} of {new} done "
+                   f"({skipped} were already reviewed).")
+    elif not finished:
         message = f"Reviewing… {done} of {total} done."
     elif not failed and not not_started:
         if skipped and not completed:

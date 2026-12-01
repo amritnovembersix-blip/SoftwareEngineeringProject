@@ -55,7 +55,7 @@ def test_progress_adds_completed_and_skipped(fake_agentic):
     # The original fields keep their meaning; newer fields (failed, message, ...) are added alongside.
     assert {k: body[k] for k in ("run_id", "status", "done", "total", "error")} == \
         {"run_id": "run-1", "status": "running", "done": 12, "total": 20, "error": None}
-    assert body["message"] == "Reviewing… 12 of 20 done."
+    assert body["message"] == "Reviewing 17 new essays… 9 of 17 done (3 were already reviewed)."
 
 
 def test_progress_unknown_run_is_404(fake_agentic):
