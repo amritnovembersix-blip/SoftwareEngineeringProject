@@ -10,6 +10,24 @@ const FLASH_MS = 1600;
 
 // Remember a running review per class, so reloading the page keeps showing its progress.
 const runKey = (classroomId) => `sass-run-${classroomId}`;
+// When Review class was last clicked for this class: students reviewed since then are marked "New".
+/** 83 -> "1:23" */
+const formatElapsed = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+const startKey = (classroomId) => `sass-review-start-${classroomId}`;
+const saveStart = (classroomId, iso) => {
+  try {
+    sessionStorage.setItem(startKey(classroomId), iso);
+  } catch {
+    /* storage unavailable: no New badges */
+  }
+};
+const loadStart = (classroomId) => {
+  try {
+    return sessionStorage.getItem(startKey(classroomId));
+  } catch {
+    return null;
+  }
+};
 const saveRun = (classroomId, runId) => {
   try {
     if (runId) sessionStorage.setItem(runKey(classroomId), runId);
@@ -63,6 +81,9 @@ export default function StudentsPage() {
   const [filter, setFilter] = useState("all");
   const [sort, setSort] = useState({ key: "student", dir: 1 });
   const [flash, setFlash] = useState(() => new Set());
+  const [reviewStart, setReviewStart] = useState(() => loadStart(classroomId));
+  const isNew = (s) => Boolean(reviewStart && s.reviewed_at && s.reviewed_at >= reviewStart);
+  const [now, setNow] = useState(() => Date.now());
   const timer = useRef(null);
   const lastStatus = useRef(new Map());
 
@@ -118,6 +139,9 @@ export default function StudentsPage() {
   }, [classroomId, loadStudents, poll]);
 
   const startReview = () => {
+    const started = new Date().toISOString();
+    saveStart(classroomId, started);
+    setReviewStart(started);
     setReviewError(null);
     setShowBanner(false);
     setRun({ status: "queued", done: 0, total: students ? students.length : 0 });
@@ -133,18 +157,25 @@ export default function StudentsPage() {
       });
   };
 
+  // "New" (reviewed since Review class was last clicked) joins the filters while there are any.
+  const filters = useMemo(() => {
+    const anyNew = (students || []).some(isNew);
+    return anyNew ? [...FILTERS, { key: "new", label: "New", test: isNew }] : FILTERS;
+  }, [students, reviewStart]); // eslint-disable-line react-hooks/exhaustive-deps
+  const newCount = (students || []).filter(isNew).length;
+
   const counts = useMemo(() => {
     const all = students || [];
-    return Object.fromEntries(FILTERS.map((f) => [f.key, all.filter(f.test).length]));
-  }, [students]);
+    return Object.fromEntries(filters.map((f) => [f.key, all.filter(f.test).length]));
+  }, [students, filters]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const test = FILTERS.find((f) => f.key === filter).test;
+    const test = (filters.find((f) => f.key === filter) || FILTERS[0]).test;
     return (students || [])
       .filter((s) => test(s) && (!q || s.student_id.toLowerCase().includes(q)))
       .sort((a, b) => SORTS[sort.key](a, b) * sort.dir || SORTS.student(a, b));
-  }, [students, query, filter, sort]);
+  }, [students, query, filter, sort, filters]);
 
   const toggleSort = (key) =>
     setSort((s) => (s.key === key ? { key, dir: -s.dir } : { key, dir: key === "findings" ? -1 : 1 }));
@@ -152,10 +183,21 @@ export default function StudentsPage() {
   const ariaSort = (key) => (sort.key === key ? (sort.dir === 1 ? "ascending" : "descending") : "none");
 
   const running = run && !finished(run.status);
+  useEffect(() => {
+    if (!running) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [running]);
+  const elapsed = reviewStart ? Math.max(0, Math.floor((now - Date.parse(reviewStart)) / 1000)) : 0;
   const reviewed = counts.succeeded || 0;
   // The table can refresh a moment before the progress count, so show whichever is further along.
   const done = run ? Math.min(run.total || 0, Math.max(run.done || 0, running ? reviewed : 0)) : 0;
-  const fill = run && run.total ? Math.round((done / run.total) * 100) : 0;
+  // Essays already reviewed are skipped in a second, so the bar counts only the new ones.
+  const skipped = run?.skipped || 0;
+  const goal = run ? Math.max((run.total || 0) - skipped, 0) : 0;
+  const newDone = run ? (skipped ? run.completed || 0 : done) : 0;
+  const barMax = skipped ? goal : run?.total || 0;
+  const fill = barMax ? Math.round((newDone / barMax) * 100) : 0;
   const hadProblems = run && (run.failed > 0 || run.not_started > 0 || run.status === "failed");
   const firstReviewed = (students || []).filter((s) => s.review_status === "succeeded").sort(SORTS.student)[0];
 
@@ -183,13 +225,23 @@ export default function StudentsPage() {
           <div className="row-between">
             <strong>{run.message || `Reviewing… ${done} of ${run.total} done.`}</strong>
             <span className="small muted">
-              {done} of {run.total}
+              {skipped ? `${newDone} of ${goal} new` : `${done} of ${run.total}`}
             </span>
           </div>
-          <div className="bar" aria-hidden="true">
+          <div
+            className="bar"
+            role="progressbar"
+            aria-label="Review progress"
+            aria-valuemin={0}
+            aria-valuemax={barMax}
+            aria-valuenow={newDone}
+          >
             <div className="bar-fill moving" style={{ width: `${Math.max(fill, 4)}%` }} />
           </div>
-          <p className="small muted">Each essay is checked by the AI and its findings are saved. Rows update as they finish.</p>
+          <p className="small muted">
+            {formatElapsed(elapsed)} elapsed. Each essay takes the AI about a minute and a half; several run at once.
+            Rows update as they finish.
+          </p>
         </div>
       )}
 
@@ -200,14 +252,20 @@ export default function StudentsPage() {
             {!hadProblems && <span className="muted">Open any student to see what the AI found.</span>}
           </div>
           <div className="row">
-            {firstReviewed && (
-              <button
-                type="button"
-                className="btn btn-primary btn-sm"
-                onClick={() => navigate(studentPath(classroomId, firstReviewed.student_id))}
-              >
-                See what the AI found →
+            {newCount > 0 ? (
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => setFilter("new")}>
+                {`See the ${newCount} new ${newCount === 1 ? "result" : "results"}`}
               </button>
+            ) : (
+              firstReviewed && (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => navigate(studentPath(classroomId, firstReviewed.student_id))}
+                >
+                  See what the AI found →
+                </button>
+              )
             )}
             <button type="button" className="btn btn-sm" onClick={() => setShowBanner(false)}>
               Dismiss
@@ -237,7 +295,7 @@ export default function StudentsPage() {
               />
             </label>
             <div className="chips" role="group" aria-label="Filter by review status">
-              {FILTERS.map((f) => (
+              {filters.map((f) => (
                 <button
                   key={f.key}
                   type="button"
@@ -249,6 +307,11 @@ export default function StudentsPage() {
                 </button>
               ))}
             </div>
+            {filter !== "all" && (
+              <button type="button" className="btn btn-sm" onClick={() => setFilter("all")}>
+                Show everyone
+              </button>
+            )}
           </div>
 
           <div className="table-box">
@@ -298,6 +361,11 @@ export default function StudentsPage() {
                         <span className={`pill pill-${s.review_status}`}>
                           {STATUS_LABEL[s.review_status] || s.review_status}
                         </span>
+                        {isNew(s) && (
+                          <span className="pill pill-new" title="Reviewed by the last Review class">
+                            New
+                          </span>
+                        )}
                       </td>
                       <td className="num">{s.finding_count}</td>
                       <td className="right link-cell">{canOpen && <span className="link-text">Open student →</span>}</td>

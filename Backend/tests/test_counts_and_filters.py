@@ -63,3 +63,31 @@ def test_unknown_assignment_gives_an_empty_list_not_an_error():
     row = next(s for s in client.get(f"/classrooms/{V2}/students").json() if s["finding_count"] > 0)
     r = client.get(f"/students/{row['student_id']}/findings", params={"assignment_id": "nope"})
     assert r.status_code == 200 and r.json() == []
+
+
+@needs_v2
+def test_students_show_their_status_on_the_class_latest_assignment():
+    """A student whose essay on the newest assignment isn't reviewed (late work, or un-reviewed for a
+    demo) shows "not_reviewed" for that assignment, not their previous reviewed essay; the class's
+    reviewed count follows the same rule."""
+    a, b = [r["student_id"] for r in db.query(
+        "SELECT student_id FROM enrollment WHERE classroom_id = %s ORDER BY student_id LIMIT 2", (V2,))]
+    run_id = db.query("""SELECT s.review_run_id FROM submission s JOIN assignment a ON a.id = s.assignment_id
+                         WHERE a.classroom_id = %s LIMIT 1""", (V2,))[0]["review_run_id"]
+    db.execute("""INSERT INTO assignment (id, lms_assignment_id, classroom_id, title, due_at, submission_type)
+                  VALUES ('zz-late@test', 'zz-late@test', %s, 'Late essay', now() + interval '400 days', 'essay')""",
+               (V2,))
+    db.execute("""INSERT INTO submission (lms_submission_id, attempt, assignment_id, student_id, submitted_at,
+                                          review_run_id, review_status, reviewed_at)
+                  VALUES ('zz-late-sub', 1, 'zz-late@test', %s, now(), %s, 'succeeded', now())""", (a, run_id))
+    try:
+        rows = {r["student_id"]: r for r in client.get(f"/classrooms/{V2}/students").json()}
+        assert rows[a]["assignment_id"] == "zz-late@test" and rows[a]["review_status"] == "succeeded"
+        assert rows[a]["reviewed_at"]
+        assert rows[b]["assignment_id"] == "zz-late@test" and rows[b]["assignment_title"] == "Late essay"
+        assert rows[b]["review_status"] == "not_reviewed" and rows[b]["finding_count"] == 0
+        c = next(c for c in client.get("/classrooms").json() if c["id"] == V2)
+        assert c["reviewed_count"] == 1
+    finally:
+        db.execute("DELETE FROM submission WHERE lms_submission_id = 'zz-late-sub'")
+        db.execute("DELETE FROM assignment WHERE id = 'zz-late@test'")

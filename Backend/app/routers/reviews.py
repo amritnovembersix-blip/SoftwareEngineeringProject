@@ -48,19 +48,32 @@ def describe(run: dict) -> dict:
         not_started = max(total - done, 0)
 
     essays = "essay" if total == 1 else "essays"
-    if not finished:
+    new = total - skipped  # essays this run had to review (the rest were reviewed before)
+    if not finished and skipped:
+        message = (f"Reviewing {new} new {'essay' if new == 1 else 'essays'}… {completed} of {new} done "
+                   f"({skipped} were already reviewed).")
+    elif not finished:
         message = f"Reviewing… {done} of {total} done."
     elif not failed and not not_started:
-        message = f"All {total} {essays} reviewed."
+        if skipped and not completed:
+            message = f"Nothing new to review: all {total} {essays} were already reviewed."
+        elif skipped:
+            message = (f"{completed} new {'essay' if completed == 1 else 'essays'} reviewed; "
+                       f"the other {skipped} were already reviewed.")
+        else:
+            message = f"All {total} {essays} reviewed."
     else:
-        parts = [f"{done} of {total} done"]
+        if skipped:
+            parts = [f"{completed} of {new} new {'essay' if new == 1 else 'essays'} reviewed"]
+        else:
+            parts = [f"{done} of {total} done"]
         if failed:
             parts.append(f"{failed} failed")
         if quota and not_started:
             parts.append(f"{not_started} waiting because the AI's daily limit was reached")
         elif not_started:
             parts.append(f"{not_started} not reviewed")
-        message = ", ".join(parts) + "."
+        message = ", ".join(parts) + (f" ({skipped} were already reviewed)." if skipped else ".")
         if quota:
             message += " Click Review class again tomorrow to finish; reviewed essays are kept."
         else:
