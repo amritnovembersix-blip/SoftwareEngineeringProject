@@ -209,6 +209,7 @@ export const api = {
 
   // Principal
   principalOverview: () => request("GET", "/principal/overview"),
+  reviewQuality: (classroomId) => request("GET", `/principal/review-quality${qs({ classroom_id: classroomId })}`),
   gradeClasses: (grade, subject = "ela") => request("GET", `/grade-levels/${enc(grade)}/classes${qs({ subject })}`),
 
   // Standards reference

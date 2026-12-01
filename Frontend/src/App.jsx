@@ -11,6 +11,7 @@ import MyProgressPage from "./pages/MyProgressPage.jsx";
 import PrincipalHome from "./pages/PrincipalHome.jsx";
 import GradeComparePage from "./pages/GradeComparePage.jsx";
 import StandardsPage from "./pages/StandardsPage.jsx";
+import ReviewQualityPage from "./pages/ReviewQualityPage.jsx";
 import FirstLoginGuide from "./components/FirstLoginGuide.jsx";
 import AssignmentsPage from "./pages/AssignmentsPage.jsx";
 
@@ -44,6 +45,7 @@ function MainApp() {
         <Route path="/classrooms/:classroomId/*" element={<ClassPage />} />
         <Route path="/compare" element={<ComparePage />} />
         <Route path="/assignments" element={<AssignmentsPage />} />
+        <Route path="/review-quality" element={isAdmin ? <ReviewQualityPage /> : <Navigate to="/" replace />} />
         <Route path="/help" element={<HelpPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

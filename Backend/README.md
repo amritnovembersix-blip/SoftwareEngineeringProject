@@ -26,7 +26,7 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/students/{id}/concepts` | Status on every skill (FR6) | Student skill status (FR6) |
 | GET | `/students/{id}/concept-history` | Each skill's level over time | Student skill status (FR6) |
 | GET | `/classrooms/{id}/peer-pairs` | Suggested peer tutoring pairs (FR7) | Peer tutoring pairs (FR7) |
-| PATCH | `/peer-pairs/{id}` | Approve or reject a pair. with `from` (the status the teacher saw), end an approved pair (`rejected`) or put a decided one back to `suggested`; 409 if `from` is stale | Peer tutoring pairs (FR7) |
+| PATCH | `/peer-pairs/{id}` | Approve or reject a pair. With `from` (the status the teacher saw), end an approved pair (`rejected`) or put a decided one back to `suggested`; 409 if `from` is stale | Peer tutoring pairs (FR7) |
 | POST | `/meetings` | schedule a meeting with a student (FR6, teacher side) | `app/routers/meetings.py` |
 | GET | `/classrooms/{id}/meetings` | a class's meetings, upcoming first | `app/routers/meetings.py` |
 | GET | `/students/{id}/meetings` | one student's meetings (a student reads their own) | `app/routers/meetings.py` |
@@ -36,6 +36,7 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/classrooms/{id}/assignments/{assignment_id}/summary` | one assignment's type, module, focus skills and per-skill student counts (meets, growth area, not evident) | `app/routers/assignments.py` |
 | GET | `/standards` | the full state standards, searchable (`?grade=&strand=&q=&reviewable=`) | `app/routers/standards.py` |
 | GET | `/grade-levels/{grade}/classes` | every class in a grade side by side (`?subject=ela`) | `app/routers/principal.py` |
+| GET | `/principal/review-quality` | How sure the AI is and how teachers answered: findings and answers per confidence level and per skill, simulated (LLM teacher) answers counted apart (`?classroom_id=`) | `app/routers/principal.py` |
 | GET | `/classrooms/{id}/concept-weeks` | Heatmap: skills × weeks | Class views |
 | GET | `/classrooms/{id}/reteach-groups` | Students who share a root gap | Class views |
 | GET | `/comparison?classrooms=a,b` | Two classes side by side | Class views |

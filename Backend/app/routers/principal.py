@@ -13,6 +13,7 @@ from app.access import classroom_filter
 from app.auth import CurrentUser, current_user, require_admin
 from app.routers.class_views import _class_summary
 from app.routers.dashboard import _class_summaries
+from app.routers.findings import confidence_label
 
 router = APIRouter(tags=["principal"])
 
@@ -70,3 +71,82 @@ def grade_classes(grade: int, subject: str = Query("ela"), user: CurrentUser = D
         summary.pop("weekly")
         classes.append(summary)
     return {"grade_level": grade, "subject": subject, "classes": classes}
+
+
+SIMULATED_PREFIX = "[LLM teacher]"  # reasons from the lab's simulated teacher start with this
+_LEVELS = ("High", "Medium", "Low")
+
+
+def _blank() -> dict:
+    return {"findings": 0, "answered": 0, "agree": 0, "disagree": 0, "dismiss": 0}
+
+
+@router.get("/principal/review-quality")
+def review_quality(
+    classroom_id: str | None = Query(None, description="Only this class"),
+    user: CurrentUser = Depends(require_admin),
+) -> dict:
+    """How sure the AI reviewer is, and how teachers answered it. Current submissions' findings only;
+    each finding counts once, with its latest teacher answer.
+
+    - `confidence`: findings per confidence level (High ≥ 0.8, Medium ≥ 0.7, Low) with the answers
+      in each level: the calibration chart (is a High finding agreed with more often?).
+    - `skills`: per skill name, across grade levels: findings, average confidence, Low count and
+      answers: the trust quadrant (average confidence x agreement).
+    - `simulated_answers`: answers whose reason starts with "[LLM teacher]" (lab simulation).
+    """
+    rows = db.query("""
+        SELECT DISTINCT ON (f.id) f.id, f.confidence, st.concept, st.strand,
+               tr.stance, tr.reason
+        FROM finding f
+        JOIN submission s ON s.id = f.submission_id
+        JOIN assignment a ON a.id = s.assignment_id
+        JOIN finding_standard fs ON fs.finding_id = f.id
+        JOIN standard st ON st.id = fs.standard_id
+        LEFT JOIN LATERAL (
+            SELECT r.stance, r.reason FROM teacher_response r
+            WHERE r.finding_id = f.id ORDER BY r.responded_at DESC, r.id DESC LIMIT 1
+        ) tr ON true
+        WHERE s.superseded_at IS NULL AND s.review_status = 'succeeded'
+          AND (%s::text IS NULL OR a.classroom_id = %s)
+        ORDER BY f.id, st.code
+    """, (classroom_id, classroom_id))
+
+    levels = {k: {"label": k, **_blank()} for k in _LEVELS}
+    skills: dict[str, dict] = {}
+    stances = {"agree": 0, "disagree": 0, "dismiss": 0}
+    simulated = 0
+    for r in rows:
+        label = confidence_label(r["confidence"]) or "Low"
+        name = r["concept"] or "Other"
+        sk = skills.setdefault(name, {"concept_name": name, "strand": r["strand"], "low": 0,
+                                      "_sum": 0.0, "_n": 0, **_blank()})
+        for bucket in (levels[label], sk):
+            bucket["findings"] += 1
+            if r["stance"]:
+                bucket["answered"] += 1
+                bucket[r["stance"]] += 1
+        if r["confidence"] is not None:
+            sk["_sum"] += r["confidence"]
+            sk["_n"] += 1
+        if label == "Low":
+            sk["low"] += 1
+        if r["stance"]:
+            stances[r["stance"]] += 1
+            if (r["reason"] or "").startswith(SIMULATED_PREFIX):
+                simulated += 1
+    out_skills = []
+    for sk in skills.values():
+        n, total = sk.pop("_n"), sk.pop("_sum")
+        sk["avg_confidence"] = round(total / n, 3) if n else None
+        out_skills.append(sk)
+    out_skills.sort(key=lambda s: (-s["findings"], s["concept_name"]))
+    return {
+        "classroom_id": classroom_id,
+        "findings": len(rows),
+        "answered": sum(stances.values()),
+        "simulated_answers": simulated,
+        "stances": stances,
+        "confidence": [levels[k] for k in _LEVELS],
+        "skills": out_skills,
+    }

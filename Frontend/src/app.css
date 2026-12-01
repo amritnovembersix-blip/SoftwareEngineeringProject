@@ -1877,3 +1877,97 @@ a.btn {
   vertical-align: bottom;
   line-height: 1.25;
 }
+
+/* Review quality (principal): calibration bars and the trust quadrant. */
+.calib-row {
+  display: grid;
+  grid-template-columns: 170px 1fr 90px;
+  gap: 12px;
+  align-items: center;
+}
+.calib-head {
+  display: grid;
+}
+.calib-bar {
+  display: flex;
+  gap: 2px;
+  height: 18px;
+}
+.calib-seg {
+  border-radius: 4px;
+}
+.calib-empty {
+  margin: 0;
+}
+.calib-rate {
+  font-weight: 600;
+  text-align: right;
+}
+.quadrant {
+  width: 100%;
+  max-width: 720px;
+  height: auto;
+}
+.quad-good {
+  fill: var(--lvl0);
+  opacity: 0.06;
+}
+.quad-warn {
+  fill: var(--lvl3);
+  opacity: 0.08;
+}
+.quad-name {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--muted);
+}
+.quad-grid {
+  stroke: var(--line-soft);
+}
+.quad-axis,
+.quad-split {
+  stroke: var(--muted);
+}
+.quad-split {
+  stroke-dasharray: 4 4;
+}
+.quad-tick,
+.quad-title {
+  font-size: 11px;
+  fill: var(--muted);
+}
+.quad-title {
+  font-weight: 600;
+}
+.quad-dot {
+  fill: var(--series1);
+  fill-opacity: 0.75;
+  stroke: var(--surface);
+  stroke-width: 2;
+}
+.quad-dot:hover {
+  fill-opacity: 1;
+}
+.quad-label {
+  font-size: 11px;
+  fill: currentColor;
+}
+.quad-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+@media (max-width: 600px) {
+  .calib-row {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .calib-rate {
+    text-align: left;
+  }
+}
+.quad-label {
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 3px;
+}

@@ -85,3 +85,51 @@ def test_teacher_grade_rollup_is_their_classes_only(tokens):
         "SELECT id FROM classroom WHERE grade_level = 9 AND subject = 'ela' AND teacher_id = 'demo-teacher'")}
     assert {c["classroom_id"] for c in r.json()["classes"]} == mine
     assert client.get("/grade-levels/9/classes", headers=tokens["student"]).status_code == 403
+
+
+# ---- review quality: confidence and teacher answers ----------------------------------------
+
+def _finding_count():
+    return db.query("""SELECT COUNT(*) AS n FROM finding f JOIN submission s ON s.id = f.submission_id
+                       WHERE s.superseded_at IS NULL AND s.review_status = 'succeeded'""")[0]["n"]
+
+
+def test_review_quality_counts_add_up(tokens):
+    r = client.get("/principal/review-quality", headers=tokens["admin"])
+    assert r.status_code == 200
+    body = r.json()
+    assert body["findings"] == _finding_count()
+    levels = body["confidence"]
+    assert [c["label"] for c in levels] == ["High", "Medium", "Low"]
+    assert sum(c["findings"] for c in levels) == body["findings"]
+    for c in levels + body["skills"]:
+        assert c["answered"] == c["agree"] + c["disagree"] + c["dismiss"] <= c["findings"]
+    assert sum(c["answered"] for c in levels) == body["answered"]
+    assert sum(s["findings"] for s in body["skills"]) == body["findings"]
+    assert all(0 <= s["avg_confidence"] <= 1 for s in body["skills"] if s["avg_confidence"] is not None)
+    assert set(body["stances"]) == {"agree", "disagree", "dismiss"}
+
+
+def test_review_quality_counts_the_latest_answer_and_marks_simulated_ones(tokens):
+    before = client.get("/principal/review-quality", headers=tokens["admin"]).json()
+    fid = db.query("""SELECT f.id FROM finding f JOIN submission s ON s.id = f.submission_id
+                      WHERE s.superseded_at IS NULL AND s.review_status = 'succeeded'
+                        AND NOT EXISTS (SELECT 1 FROM teacher_response r WHERE r.finding_id = f.id)
+                      ORDER BY f.id LIMIT 1""")[0]["id"]
+    tid = db.query("SELECT teacher_id FROM classroom LIMIT 1")[0]["teacher_id"]
+    db.execute("INSERT INTO teacher_response (finding_id, teacher_id, stance, reason) VALUES (%s, %s, 'agree', NULL)",
+               (fid, tid))
+    db.execute("INSERT INTO teacher_response (finding_id, teacher_id, stance, reason) "
+               "VALUES (%s, %s, 'disagree', '[LLM teacher] not a fault')", (fid, tid))
+    try:
+        after = client.get("/principal/review-quality", headers=tokens["admin"]).json()
+        assert after["answered"] == before["answered"] + 1           # one finding, its latest answer
+        assert after["stances"]["disagree"] == before["stances"]["disagree"] + 1
+        assert after["stances"]["agree"] == before["stances"]["agree"]
+        assert after["simulated_answers"] == before["simulated_answers"] + 1
+    finally:
+        db.execute("DELETE FROM teacher_response WHERE finding_id = %s", (fid,))
+
+
+def test_review_quality_is_principal_only(tokens):
+    assert client.get("/principal/review-quality", headers=tokens["teacher"]).status_code == 403
