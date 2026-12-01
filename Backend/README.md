@@ -69,6 +69,7 @@ pip install -e "AgenticAI[dev]" -e "AgenticLab[dev]" -e "Backend[dev]"
 DATA_DIR=../AgenticLab/data/synthetic python -m agentic seed-demo --classroom 1.01   # MVP class: 20 students, not reviewed yet
 python -m agentic_lab fill-demo                # English 9 Period 1 and 2: 18 students each,
                                                # 11 weeks of reviews and Justin's analysis
+python -m agentic load-standards --reference   # full state standards for the Standards page (no API key)
 ```
 
 `fill-demo` replaced `Backend/scripts/fill_demo_data.sh`, which was removed. To put the MVP class
@@ -82,6 +83,10 @@ cp .env.example .env
 python -c "import secrets; print(secrets.token_urlsafe(48))"   # paste as JWT_SECRET in .env
 python scripts/create_user.py --email admin@sass.test --name "Admin" --role admin
 python scripts/create_user.py --email teacher@sass.test --name "Ms. Rivera" --role teacher --teacher-id demo-teacher
+# a student login (FR8): any student id from the class, e.g.
+#   psql ... -c "SELECT student_id FROM enrollment WHERE classroom_id = 'classroom_2.00-control' LIMIT 1;"
+python scripts/create_user.py --email student@sass.test --name "Student" --role student --student-id <student id>
+python scripts/load_assignment_info.py ../AgenticLab/data/synthetic/curricula/ela9-v2   # units and focus skills
 ```
 
 **4. Run** (the agentic service on 8000 is only needed for "Review class"):
