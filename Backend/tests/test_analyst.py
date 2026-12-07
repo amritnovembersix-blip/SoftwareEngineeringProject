@@ -1,5 +1,6 @@
-"""The class analyst chat (spec 2026-12-03): the backend proxies the teacher's chat to the agentic
-service (SSE passed through, teacher id from the login token). Only the class's own teacher may use it."""
+"""The class analyst (spec 2026-12-03): the backend proxies the teacher's chat to the agentic service
+(SSE passed through, teacher id from the login token) and reads class reports from Postgres.
+Only the class's own teacher may use the chat."""
 import json
 import uuid
 
@@ -35,13 +36,35 @@ def world():
     kids = [r["student_id"] for r in db.query(
         "SELECT student_id FROM enrollment WHERE classroom_id = %s ORDER BY student_id LIMIT 2", (CLS,))]
     db.execute("INSERT INTO teacher (id, name) VALUES (%s, 'Other Teacher')", (OTHER_TEACHER,))
+    steps = [{"id": "overview", "title": "Class overview", "status": "done"},
+             {"id": "student_review", "title": "Students to look at", "status": "current"},
+             {"id": "close_out", "title": "Close out", "status": "pending"}]
+    closed = str(db.execute("""INSERT INTO class_report (classroom_id, assignment_id, teacher_id, status, steps,
+                                   config_hash, opened_at, closed_at)
+        VALUES (%s, %s, 'demo-teacher', 'incomplete', '[]', %s, now() - interval '9 days', now() - interval '2 days')
+        RETURNING id""", (CLS, assignments[0], f"hash-{TAG}"))[0]["id"])
+    opened = str(db.execute("""INSERT INTO class_report (classroom_id, assignment_id, teacher_id, status, steps,
+                                   config_hash, carried_from)
+        VALUES (%s, %s, 'demo-teacher', 'open', %s, %s, %s) RETURNING id""",
+                            (CLS, assignments[1], json.dumps(steps), f"hash-{TAG}", closed))[0]["id"])
+    db.execute("""INSERT INTO report_student (report_id, student_id, list, status, note) VALUES
+                  (%s, %s, 'flagged', 'discussed', 'Plan: transitions mini-lesson'),
+                  (%s, %s, 'commenter', 'pending', NULL)""", (opened, kids[0], opened, kids[1]))
+    q = str(db.execute("""INSERT INTO analyst_question (report_id, student_id, question, reason)
+        VALUES (%s, %s, 'Was the story the problem?', 'Shorter essays since week 4') RETURNING id""",
+                       (opened, kids[1]))[0]["id"])
     yield {
         "assignment": assignments[1], "other_assignment": other_assignment, "kids": kids,
+        "open": opened, "closed": closed, "question": q,
         "teacher": make_token(TAG, "teacher", "teacher", teacher_id="demo-teacher"),
         "other_teacher": make_token(TAG, "other", "teacher", teacher_id=OTHER_TEACHER),
         "admin": make_token(TAG, "admin", "admin"),
         "student": make_token(TAG, "student", "student", student_id=kids[0]),
     }
+    db.execute("DELETE FROM analyst_question WHERE report_id = ANY(%s::uuid[])", ([opened, closed],))
+    db.execute("DELETE FROM report_student WHERE report_id = ANY(%s::uuid[])", ([opened, closed],))
+    db.execute("DELETE FROM class_report WHERE id = %s", (opened,))
+    db.execute("DELETE FROM class_report WHERE id = %s", (closed,))
     db.execute("DELETE FROM app_user WHERE email LIKE %s", (f"%-{TAG}@sass.test",))
     db.execute("DELETE FROM teacher WHERE id = %s", (OTHER_TEACHER,))
 
@@ -136,6 +159,50 @@ def test_start_report(world, calls):
                     headers=world["teacher"])
     assert r.status_code == 422
     assert len(calls["calls"]) == 1
+
+
+# ---------------------------------------------------------------- report reads
+
+
+def test_open_report(world):
+    r = client.get(f"/classrooms/{CLS}/analyst/report", headers=world["teacher"])
+    assert r.status_code == 200, r.text
+    rep = r.json()["report"]
+    assert rep["report_id"] == world["open"] and rep["status_label"] == "In progress"
+    assert [s["status"] for s in rep["steps"]] == ["done", "current", "pending"]
+    assert rep["carried_from"] == world["closed"]
+    assert {(s["student_id"], s["status"]) for s in rep["students"]} == {
+        (world["kids"][0], "discussed"), (world["kids"][1], "pending")}
+    assert rep["questions"][0]["question_id"] == world["question"] and rep["questions"][0]["status"] == "open"
+
+
+def test_no_open_report(world):
+    r = client.get(f"/classrooms/{OTHER_CLS}/analyst/report", headers=world["teacher"])
+    assert r.status_code == 200 and r.json()["report"] is None
+
+
+def test_past_reports(world):
+    r = client.get(f"/classrooms/{CLS}/reports", headers=world["teacher"])
+    assert r.status_code == 200
+    mine = [x for x in r.json()["reports"] if x["config_hash"] == f"hash-{TAG}"]
+    assert [x["report_id"] for x in mine] == [world["open"], world["closed"]]  # newest first
+    assert mine[0]["student_count"] == 2 and mine[0]["students_pending"] == 1 and mine[0]["question_count"] == 1
+    assert mine[1]["status_label"] == "Closed unfinished"
+
+
+def test_report_detail(world):
+    r = client.get(f"/classrooms/{CLS}/reports/{world['closed']}", headers=world["teacher"])
+    assert r.status_code == 200 and r.json()["students"] == [] and r.json()["status"] == "incomplete"
+    assert client.get(f"/classrooms/{OTHER_CLS}/reports/{world['closed']}", headers=world["teacher"]).status_code == 404
+    assert client.get(f"/classrooms/{CLS}/reports/{uuid.uuid4()}", headers=world["teacher"]).status_code == 404
+    assert client.get(f"/classrooms/{CLS}/reports/nope", headers=world["teacher"]).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["analyst/report", "reports"])
+def test_report_reads_access(world, path):
+    assert client.get(f"/classrooms/{CLS}/{path}", headers=world["other_teacher"]).status_code == 403
+    assert client.get(f"/classrooms/{CLS}/{path}", headers=world["student"]).status_code == 403
+    assert client.get(f"/classrooms/{CLS}/{path}", headers=world["admin"]).status_code == 200
 
 
 # ---------------------------------------------------------------- the agentic client itself

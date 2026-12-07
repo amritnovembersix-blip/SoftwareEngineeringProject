@@ -50,6 +50,9 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | POST | `/classrooms/{id}/analyst/confirmations/{confirmation_id}` | Approve, edit or reject a write the analyst asked for (class teacher only) | AI summaries and the class analyst |
 | GET | `/classrooms/{id}/analyst/thread` | The conversation so far and the open report's status (class teacher only) | AI summaries and the class analyst |
 | POST | `/classrooms/{id}/analyst/reports` | Start a class report for an assignment (class teacher only) | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/analyst/report` | The open report: steps, students, questions (`report: null` when none) | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/reports` | Every class report, newest first, with counts | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/reports/{report_id}` | One report in full | AI summaries and the class analyst |
 
 `tests/test_readme.py` fails if an endpoint is added without a row here.
 
@@ -255,10 +258,14 @@ Code: `app/routers/summaries.py`, `app/routers/analyst.py`, `app/agentic_client.
 | `POST /classrooms/{id}/analyst/confirmations/{confirmation_id}` | Body `{"decision": "approve" \| "edit" \| "reject", "text": "…"}`; `text` is required for `edit`. Returns the agentic service's answer; **409** if already answered |
 | `GET /classrooms/{id}/analyst/thread` | The agentic service's answer, passed through |
 | `POST /classrooms/{id}/analyst/reports` | Body `{"assignment_id": "…"}`. **201** with the agentic service's answer; **422** if the assignment isn't in the class |
+| `GET /classrooms/{id}/analyst/report` | `{classroom_id, report}`: the open report (`steps` snapshot with each step's status, `students` with `list` and `status`, `questions`), or `null`. For the progress strip |
+| `GET /classrooms/{id}/reports` | `{classroom_id, reports}`: every report, newest first, with `status_label` (In progress, Done, Closed unfinished), `student_count`, `students_pending`, `question_count` |
+| `GET /classrooms/{id}/reports/{report_id}` | One report with `students` and `questions`. **404** if it isn't this class's |
 
 Access (NFR6): the four chat endpoints are for the class's **own teacher** only: **403** for admins,
 students and other teachers. The backend adds the service token and sends the teacher id from the
-login token in the `X-Teacher-Id` header; it never takes a teacher id from the request body.
+login token in the `X-Teacher-Id` header; it never takes a teacher id from the request body. Report
+reads follow the normal class rules (teacher of the class, or an admin).
 
 The tables come from the agentic side's migration. Until it lands, the tests create them from
 `tests/fixtures/summaries_schema.sql` (the spec's column lists; `IF NOT EXISTS`, so it changes
