@@ -42,6 +42,8 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/comparison?classrooms=a,b` | Two classes side by side | Class views |
 | GET | `/students/{id}/assignment-summaries` | AI summary of each reviewed assignment (teacher and student versions) with every comment; teachers and admins | AI summaries and the class analyst |
 | GET | `/students/{id}/overview` | AI overview of a student per class: latest, history, comments; teachers and admins | AI summaries and the class analyst |
+| POST | `/assignment-summaries/{id}/comments` | The class's teacher comments on an assignment summary (`for_student` to shape the student's version) | AI summaries and the class analyst |
+| POST | `/student-overviews/{id}/comments` | The class's teacher comments on a student overview | AI summaries and the class analyst |
 
 `tests/test_readme.py` fails if an endpoint is added without a row here.
 
@@ -231,13 +233,15 @@ A decision survives later analyses: approving a pair and re-running `fill-demo` 
 
 From the spec `2026-12-03-ai-summaries-and-class-analyst-design.md` ("For the team"). The agentic
 service writes the summaries and overviews; the backend reads the tables (`assignment_summary`,
-`student_overview`, `summary_comment`) (comments are read; writing them comes next).
+`student_overview`, `summary_comment`) and saves comments typed in the UI.
 Code: `app/routers/summaries.py`.
 
 | Endpoint | Details |
 |---|---|
 | `GET /students/{id}/assignment-summaries` | `{student_id, assignments}`, newest assignment first. Each: `assignment_id`, `assignment_title`, `submission_type`, `classroom_id`, `teacher_summary` and `student_summary` (the newest of each: `summary_id`, `body`, `citations`, `injection_suspected`, `released_at`, `ai_written: true`, …), `student_summary_released`, `teacher_versions`, `comments` (on every version, teacher and student). Optional `?classroom_id=`, `?assignment_id=`. **403** for students. Show a warning when `injection_suspected` is true |
 | `GET /students/{id}/overview` | `{student_id, overviews}`: one per class with `latest`, `history` (older versions, newest first) and `comments`. Each version has `source` and `source_label` (Auto, Reviewed by you, Not reviewed), `mode`, `based_on_id`, `report_id`. Optional `?classroom_id=`. **403** for students |
+| `POST /assignment-summaries/{id}/comments` | Body `{"text": "≤ 2000 chars", "for_student": false}`. `for_student: true` = an instruction that shapes the student's summary. **201** with the comment. Only the class's teacher (**403** otherwise, admins too); **422** on the student version or blank text; **404** unknown |
+| `POST /student-overviews/{id}/comments` | Same body and rules, on a student overview |
 
 The tables come from the agentic side's migration. Until it lands, the tests create them from
 `tests/fixtures/summaries_schema.sql` (the spec's column lists; `IF NOT EXISTS`, so it changes

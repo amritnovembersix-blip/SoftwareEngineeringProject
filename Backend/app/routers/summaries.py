@@ -1,22 +1,33 @@
-"""AI summaries for teachers (spec 2026-12-03, "For the team", backend items 2 and 6).
+"""AI summaries and comments (spec 2026-12-03, "For the team", backend items 2, 3 and 6).
 
-The agentic service writes the summaries; the backend reads them.
+The agentic service writes the summaries; the backend only reads them and saves comments.
 
 - **Teachers** read the AI summary of each reviewed assignment and the AI overview of each student,
-  with every comment on them.
+  with every comment on them, and comment on both. A comment can be marked "for the student": an
+  instruction that shapes the student's own summary.
 
 Tables (`assignment_summary`, `student_overview`, `summary_comment`) come from the agentic side's
 migration. Summaries and overviews are append-only: the newest row is shown, older rows are history.
 """
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field, field_validator
 
 from app import db
-from app.access import own_classrooms, require_student
+from app.access import own_classrooms, require_class_teacher, require_student
 from app.auth import CurrentUser, current_user
 
 router = APIRouter(tags=["summaries"])
 
 SOURCE_LABELS = {"auto": "Auto", "teacher_reviewed": "Reviewed by you", "not_reviewed": "Not reviewed"}
+
+
+def _uuid_or_404(value: str, what: str) -> None:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found") from None
 
 
 def _teachers_only(user: CurrentUser) -> None:
@@ -162,3 +173,62 @@ def student_overview(
         }
         for cid, c in classes.items()
     ]}
+
+
+# ---------------------------------------------------------------- teacher writes
+
+
+class TeacherComment(BaseModel):
+    text: str = Field(..., max_length=2000)
+    for_student: bool = Field(False, description="An instruction that shapes the student's summary")
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("write a comment")
+        return v.strip()
+
+
+def _save_comment(target_type: str, target_id: str, role: str, author_id: str, text: str,
+                  for_student: bool) -> dict:
+    row = db.execute("""
+        INSERT INTO summary_comment (target_type, target_id, author_role, author_id, body, for_student, via)
+        VALUES (%s, %s, %s, %s, %s, %s, 'ui')
+        RETURNING id, target_type, target_id, author_role, author_id, body, for_student, via, created_at
+    """, (target_type, target_id, role, author_id, text, for_student))[0]
+    return _comment(row)
+
+
+@router.post("/assignment-summaries/{summary_id}/comments", status_code=201)
+def comment_on_assignment_summary(summary_id: str, body: TeacherComment,
+                                  user: CurrentUser = Depends(current_user)) -> dict:
+    """The class's teacher comments on the teacher summary of an assignment. 404 unknown, 403 not
+    your class (or not a teacher), 422 if it is the student version (students reply to that one)."""
+    _uuid_or_404(summary_id, "summary")
+    found = db.query("""
+        SELECT x.audience, a.classroom_id FROM assignment_summary x
+        JOIN submission s ON s.id = x.submission_id JOIN assignment a ON a.id = s.assignment_id
+        WHERE x.id = %s
+    """, (summary_id,))
+    if not found:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "summary not found")
+    require_class_teacher(user, found[0]["classroom_id"], "comment on its summaries")
+    if found[0]["audience"] != "teacher":
+        raise HTTPException(422, "comment on the teacher summary; mark it 'for the student' to shape theirs")
+    return _save_comment("assignment_summary", summary_id, "teacher", user.teacher_id, body.text,
+                         body.for_student)
+
+
+@router.post("/student-overviews/{overview_id}/comments", status_code=201)
+def comment_on_student_overview(overview_id: str, body: TeacherComment,
+                                user: CurrentUser = Depends(current_user)) -> dict:
+    """The class's teacher comments on a student overview. Teacher comments weigh heavily in the
+    next overview. 404 unknown, 403 not your class (or not a teacher)."""
+    _uuid_or_404(overview_id, "overview")
+    found = db.query("SELECT classroom_id FROM student_overview WHERE id = %s", (overview_id,))
+    if not found:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "overview not found")
+    require_class_teacher(user, found[0]["classroom_id"], "comment on its overviews")
+    return _save_comment("student_overview", overview_id, "teacher", user.teacher_id, body.text,
+                         body.for_student)

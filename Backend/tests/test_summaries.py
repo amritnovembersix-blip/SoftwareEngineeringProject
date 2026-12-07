@@ -1,5 +1,5 @@
 """AI summaries and comments (spec 2026-12-03). Teachers read summaries and overviews of their own
-students. Students may not read the teacher views."""
+students and comment on them. Students may not read the teacher views."""
 import json
 import uuid
 
@@ -138,3 +138,52 @@ def test_teacher_views_are_closed_to_others(world, path):
     assert client.get(url, headers=world["student"]).status_code == 403  # even their own
     assert client.get(url, headers=world["admin"]).status_code == 200
     assert client.get(url).status_code == 401
+
+
+# ---------------------------------------------------------------- teacher writes
+
+
+def test_teacher_comments_on_summary_and_it_shows(world):
+    r = client.post(f"/assignment-summaries/{world['t1']}/comments",
+                    json={"text": "  He was out sick that week.  ", "for_student": True}, headers=world["teacher"])
+    assert r.status_code == 201, r.text
+    c = r.json()
+    assert c["body"] == "He was out sick that week." and c["for_student"] is True
+    assert c["author_role"] == "teacher" and c["author_id"] == "demo-teacher" and c["via"] == "ui"
+    data = client.get(f"/students/{world['kid']}/assignment-summaries", headers=world["teacher"]).json()
+    assert c["comment_id"] in [x["comment_id"] for x in _by_assignment(data, world["sub1"]["assignment_id"])["comments"]]
+
+
+def test_comment_on_older_version_still_listed(world):
+    c = client.post(f"/assignment-summaries/{world['t1_old']}/comments", json={"text": "Noted."},
+                    headers=world["teacher"]).json()
+    data = client.get(f"/students/{world['kid']}/assignment-summaries", headers=world["teacher"]).json()
+    assert c["comment_id"] in [x["comment_id"] for x in _by_assignment(data, world["sub1"]["assignment_id"])["comments"]]
+
+
+def test_teacher_comment_rules(world):
+    url = f"/assignment-summaries/{world['t1']}/comments"
+    assert client.post(url, json={"text": "x"}, headers=world["other_teacher"]).status_code == 403
+    assert client.post(url, json={"text": "x"}, headers=world["admin"]).status_code == 403
+    assert client.post(url, json={"text": "x"}, headers=world["student"]).status_code == 403
+    assert client.post(url, json={"text": "   "}, headers=world["teacher"]).status_code == 422
+    assert client.post(url, json={"text": "x" * 2001}, headers=world["teacher"]).status_code == 422
+    # the student version is answered by the student, not commented on by the teacher
+    assert client.post(f"/assignment-summaries/{world['s1']}/comments", json={"text": "x"},
+                       headers=world["teacher"]).status_code == 422
+    assert client.post(f"/assignment-summaries/{uuid.uuid4()}/comments", json={"text": "x"},
+                       headers=world["teacher"]).status_code == 404
+    assert client.post("/assignment-summaries/not-a-uuid/comments", json={"text": "x"},
+                       headers=world["teacher"]).status_code == 404
+
+
+def test_teacher_comments_on_overview(world):
+    r = client.post(f"/student-overviews/{world['ov']}/comments",
+                    json={"text": "Bored by the story, not a skill gap."}, headers=world["teacher"])
+    assert r.status_code == 201, r.text
+    [ov] = client.get(f"/students/{world['kid']}/overview", headers=world["teacher"]).json()["overviews"]
+    assert r.json()["comment_id"] in [c["comment_id"] for c in ov["comments"]]
+    assert client.post(f"/student-overviews/{world['ov']}/comments", json={"text": "x"},
+                       headers=world["other_teacher"]).status_code == 403
+    assert client.post(f"/student-overviews/{uuid.uuid4()}/comments", json={"text": "x"},
+                       headers=world["teacher"]).status_code == 404
