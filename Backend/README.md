@@ -44,6 +44,8 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/students/{id}/overview` | AI overview of a student per class: latest, history, comments; teachers and admins | AI summaries and the class analyst |
 | POST | `/assignment-summaries/{id}/comments` | The class's teacher comments on an assignment summary (`for_student` to shape the student's version) | AI summaries and the class analyst |
 | POST | `/student-overviews/{id}/comments` | The class's teacher comments on a student overview | AI summaries and the class analyst |
+| GET | `/students/{id}/student-summaries` | What the student sees: their released summaries and their own replies | AI summaries and the class analyst |
+| POST | `/student-summaries/{id}/comments` | A student replies to their own released summary; fixed thank-you, no AI | AI summaries and the class analyst |
 
 `tests/test_readme.py` fails if an endpoint is added without a row here.
 
@@ -242,6 +244,8 @@ Code: `app/routers/summaries.py`.
 | `GET /students/{id}/overview` | `{student_id, overviews}`: one per class with `latest`, `history` (older versions, newest first) and `comments`. Each version has `source` and `source_label` (Auto, Reviewed by you, Not reviewed), `mode`, `based_on_id`, `report_id`. Optional `?classroom_id=`. **403** for students |
 | `POST /assignment-summaries/{id}/comments` | Body `{"text": "≤ 2000 chars", "for_student": false}`. `for_student: true` = an instruction that shapes the student's summary. **201** with the comment. Only the class's teacher (**403** otherwise, admins too); **422** on the student version or blank text; **404** unknown |
 | `POST /student-overviews/{id}/comments` | Same body and rules, on a student overview |
+| `GET /students/{id}/student-summaries` | `{student_id, summaries}`: only **released** student summaries (`released_at` set), each with `my_comments` (the student's own replies). No teacher comments, no `injection_suspected`. A student asking for another student: **403**. A teacher gets exactly what the student sees |
+| `POST /student-summaries/{id}/comments` | Student only. Body `{"text": "≤ 1000 chars"}`. **201** `{comment_id, created_at, message: "Thank you, your teacher will see this."}`. Never calls the AI. **403** for anyone but that student, or a summary not yet released |
 
 The tables come from the agentic side's migration. Until it lands, the tests create them from
 `tests/fixtures/summaries_schema.sql` (the spec's column lists; `IF NOT EXISTS`, so it changes

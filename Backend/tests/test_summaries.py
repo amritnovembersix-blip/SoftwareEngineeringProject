@@ -1,5 +1,6 @@
 """AI summaries and comments (spec 2026-12-03). Teachers read summaries and overviews of their own
-students and comment on them. Students may not read the teacher views."""
+students and comment on them; students read only their own released summaries and reply, getting a
+fixed thank-you and never an AI answer."""
 import json
 import uuid
 
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from app import agentic_client, db
 from app.config import settings
 from app.main import app
+from app.routers.summaries import STUDENT_THANKS
 from summary_tables import ensure_tables, make_token
 
 pytestmark = pytest.mark.real_auth
@@ -187,3 +189,61 @@ def test_teacher_comments_on_overview(world):
                        headers=world["other_teacher"]).status_code == 403
     assert client.post(f"/student-overviews/{uuid.uuid4()}/comments", json={"text": "x"},
                        headers=world["teacher"]).status_code == 404
+
+
+# ---------------------------------------------------------------- student portal
+
+
+def test_student_sees_only_own_released_summaries(world):
+    r = client.get(f"/students/{world['kid']}/student-summaries", headers=world["student"])
+    assert r.status_code == 200, r.text
+    ids = [s["summary_id"] for s in r.json()["summaries"]]
+    assert world["s1"] in ids
+    assert world["s2"] not in ids  # not released
+    assert not {world["t1"], world["t2"], world["other"]} & set(ids)
+    assert "injection_suspected" not in r.json()["summaries"][0]
+    assert client.get(f"/students/{world['kid2']}/student-summaries", headers=world["student"]).status_code == 403
+
+
+def test_teacher_sees_what_the_student_sees(world):
+    r = client.get(f"/students/{world['kid']}/student-summaries", headers=world["teacher"])
+    assert world["s2"] not in [s["summary_id"] for s in r.json()["summaries"]]
+    assert client.get(f"/students/{world['kid']}/student-summaries",
+                      headers=world["other_teacher"]).status_code == 403
+
+
+def test_student_reply_gets_fixed_thanks(world):
+    r = client.post(f"/student-summaries/{world['s1']}/comments",
+                    json={"text": "I didn't like the story."}, headers=world["student"])
+    assert r.status_code == 201, r.text
+    assert r.json()["message"] == STUDENT_THANKS
+    mine = client.get(f"/students/{world['kid']}/student-summaries", headers=world["student"]).json()["summaries"]
+    s1 = next(s for s in mine if s["summary_id"] == world["s1"])
+    assert [c["body"] for c in s1["my_comments"]] == ["I didn't like the story."]
+    # the teacher sees the reply under that assignment
+    data = client.get(f"/students/{world['kid']}/assignment-summaries", headers=world["teacher"]).json()
+    replies = [c for c in _by_assignment(data, world["sub1"]["assignment_id"])["comments"] if c["author_role"] == "student"]
+    assert replies and replies[-1]["body"] == "I didn't like the story."
+
+
+def test_student_never_sees_teacher_comments(world):
+    client.post(f"/assignment-summaries/{world['t1']}/comments", json={"text": "Private note", "for_student": True},
+                headers=world["teacher"])
+    mine = client.get(f"/students/{world['kid']}/student-summaries", headers=world["student"]).json()["summaries"]
+    assert all(c["body"] != "Private note" for s in mine for c in s["my_comments"])
+
+
+def test_student_reply_rules(world):
+    body = {"text": "hi"}
+    assert client.post(f"/student-summaries/{world['s2']}/comments", json=body,
+                       headers=world["student"]).status_code == 403  # not released
+    assert client.post(f"/student-summaries/{world['other']}/comments", json=body,
+                       headers=world["student"]).status_code == 403  # someone else's
+    assert client.post(f"/student-summaries/{world['t1']}/comments", json=body,
+                       headers=world["student"]).status_code == 403  # the teacher version
+    assert client.post(f"/student-summaries/{world['s1']}/comments", json=body,
+                       headers=world["teacher"]).status_code == 403  # only the student replies
+    assert client.post(f"/student-summaries/{world['s1']}/comments", json={"text": " "},
+                       headers=world["student"]).status_code == 422
+    assert client.post(f"/student-summaries/{uuid.uuid4()}/comments", json=body,
+                       headers=world["student"]).status_code == 404
