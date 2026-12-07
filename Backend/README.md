@@ -46,6 +46,10 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | POST | `/student-overviews/{id}/comments` | The class's teacher comments on a student overview | AI summaries and the class analyst |
 | GET | `/students/{id}/student-summaries` | What the student sees: their released summaries and their own replies | AI summaries and the class analyst |
 | POST | `/student-summaries/{id}/comments` | A student replies to their own released summary; fixed thank-you, no AI | AI summaries and the class analyst |
+| POST | `/classrooms/{id}/analyst/messages` | Chat with the class analyst; the reply streams back as SSE (class teacher only) | AI summaries and the class analyst |
+| POST | `/classrooms/{id}/analyst/confirmations/{confirmation_id}` | Approve, edit or reject a write the analyst asked for (class teacher only) | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/analyst/thread` | The conversation so far and the open report's status (class teacher only) | AI summaries and the class analyst |
+| POST | `/classrooms/{id}/analyst/reports` | Start a class report for an assignment (class teacher only) | AI summaries and the class analyst |
 
 `tests/test_readme.py` fails if an endpoint is added without a row here.
 
@@ -234,9 +238,10 @@ A decision survives later analyses: approving a pair and re-running `fill-demo` 
 ## AI summaries and the class analyst
 
 From the spec `2026-12-03-ai-summaries-and-class-analyst-design.md` ("For the team"). The agentic
-service writes the summaries and overviews; the backend reads the tables (`assignment_summary`,
-`student_overview`, `summary_comment`) and saves comments typed in the UI.
-Code: `app/routers/summaries.py`.
+service writes the summaries, overviews and reports and runs the analyst; the backend reads the
+tables (`assignment_summary`, `student_overview`, `summary_comment`, `class_report`,
+`report_student`, `analyst_question`), saves comments typed in the UI, and proxies the chat.
+Code: `app/routers/summaries.py`, `app/routers/analyst.py`, `app/agentic_client.py`.
 
 | Endpoint | Details |
 |---|---|
@@ -246,6 +251,14 @@ Code: `app/routers/summaries.py`.
 | `POST /student-overviews/{id}/comments` | Same body and rules, on a student overview |
 | `GET /students/{id}/student-summaries` | `{student_id, summaries}`: only **released** student summaries (`released_at` set), each with `my_comments` (the student's own replies). No teacher comments, no `injection_suspected`. A student asking for another student: **403**. A teacher gets exactly what the student sees |
 | `POST /student-summaries/{id}/comments` | Student only. Body `{"text": "≤ 1000 chars"}`. **201** `{comment_id, created_at, message: "Thank you, your teacher will see this."}`. Never calls the AI. **403** for anyone but that student, or a summary not yet released |
+| `POST /classrooms/{id}/analyst/messages` | Body `{"message": "≤ 4000 chars"}`. Returns `text/event-stream`, passed through from the agentic service unbuffered. If the agentic service drops mid-reply, the stream ends with `event: error` |
+| `POST /classrooms/{id}/analyst/confirmations/{confirmation_id}` | Body `{"decision": "approve" \| "edit" \| "reject", "text": "…"}`; `text` is required for `edit`. Returns the agentic service's answer; **409** if already answered |
+| `GET /classrooms/{id}/analyst/thread` | The agentic service's answer, passed through |
+| `POST /classrooms/{id}/analyst/reports` | Body `{"assignment_id": "…"}`. **201** with the agentic service's answer; **422** if the assignment isn't in the class |
+
+Access (NFR6): the four chat endpoints are for the class's **own teacher** only: **403** for admins,
+students and other teachers. The backend adds the service token and sends the teacher id from the
+login token in the `X-Teacher-Id` header; it never takes a teacher id from the request body.
 
 The tables come from the agentic side's migration. Until it lands, the tests create them from
 `tests/fixtures/summaries_schema.sql` (the spec's column lists; `IF NOT EXISTS`, so it changes
@@ -257,7 +270,7 @@ nothing once the real migration has run).
 |---|---|
 | Database down or unreachable | `503 {"detail": "the database is not reachable"}` with `Retry-After: 5`, within `DB_CONNECT_TIMEOUT` seconds |
 | A query runs longer than `DB_STATEMENT_TIMEOUT_MS` | `503 {"detail": "the database took too long to answer"}` |
-| Agentic service down | `503` on "Review class" only; every other page still works |
+| Agentic service down | `503` on "Review class" and the analyst chat only; every other page still works |
 
 If "Review class" doesn't work:
 

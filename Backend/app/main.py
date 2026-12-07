@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from app.config import settings
 from app.db import DatabaseUnavailable
 from app.routers import auth, class_views, classrooms, concepts, dashboard, findings, health, peer_pairs, reviews
-from app.routers import assignments, meetings, principal, standards, summaries
+from app.routers import analyst, assignments, meetings, principal, standards, summaries
 
 
 def create_app() -> FastAPI:
@@ -41,6 +41,7 @@ def create_app() -> FastAPI:
     app.include_router(standards.router)
     app.include_router(assignments.router)
     app.include_router(summaries.router)
+    app.include_router(analyst.router)
     return app
 
 
