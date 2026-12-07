@@ -17,7 +17,7 @@ def test_get_lists_every_key_as_defaults(client):
     r = client.get("/settings", headers=AUTH)
     assert r.status_code == 200
     rows = r.json()
-    assert [x["key"] for x in rows] == ["mc_finding_min_picks", "root_cause_enabled",
+    assert [x["key"] for x in rows] == ["mc_finding_min_picks", "root_cause_enabled", "assignment_summary_enabled",
                                         "notable_strengths_enabled", "extension_check_enabled",
                                         "attention_hits", "attention_window", "secure_hits", "secure_window",
                                         "trend_window", "review_flip_rate", "group_min_size", "max_tutees",

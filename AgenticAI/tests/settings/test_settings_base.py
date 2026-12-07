@@ -21,10 +21,10 @@ def _defs():
 
 def test_defaults_load():
     defs = _defs()
-    assert set(defs) == {"mc_finding_min_picks", "root_cause_enabled",
+    assert set(defs) == {"mc_finding_min_picks", "root_cause_enabled", "assignment_summary_enabled",
                          "notable_strengths_enabled", "extension_check_enabled", *ANALYTICS}
     assert effective(defs, []) == {"mc_finding_min_picks": 2, "root_cause_enabled": True,
-                                   "notable_strengths_enabled": True, "extension_check_enabled": False,
+                                   "assignment_summary_enabled": True, "notable_strengths_enabled": True, "extension_check_enabled": False,
                                    **ANALYTICS}
     assert defs["extension_check_enabled"].available is False
     assert defs["mc_finding_min_picks"].scope == "system"

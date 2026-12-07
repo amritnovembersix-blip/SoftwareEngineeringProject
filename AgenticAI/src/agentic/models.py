@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 from agentic.llm.base import Usage
+from agentic.summaries.safety import SummaryDraft
 
 
 def word_count(text: str) -> int:
@@ -137,3 +138,4 @@ class ReviewResult(BaseModel):
     prompt_versions: dict[str, str] = Field(default_factory=dict)
     settings_hash: str | None = None
     tuning_hash: str | None = None
+    assignment_summary: SummaryDraft | None = None  # the teacher's AI summary, written after the Arbiter

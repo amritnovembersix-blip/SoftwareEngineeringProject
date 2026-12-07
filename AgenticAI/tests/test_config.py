@@ -90,8 +90,10 @@ def test_env_file_found_in_package_then_parent(tmp_path):
 
 def test_lms_source_default_blank_and_invalid(clean_env, tmp_path):
     clean_env.delenv("LMS_SOURCE", raising=False)
-    assert Settings.load(env_file=None).lms_source == "jsonl"
+    assert Settings.load(env_file=None).lms_source == "auto"
     clean_env.setenv("LMS_SOURCE", "  ")
+    assert Settings.load(env_file=None).lms_source == "auto"
+    clean_env.setenv("LMS_SOURCE", "jsonl")
     assert Settings.load(env_file=None).lms_source == "jsonl"
     clean_env.setenv("LMS_SOURCE", " CourseDir ")
     assert Settings.load(env_file=None).lms_source == "coursedir"

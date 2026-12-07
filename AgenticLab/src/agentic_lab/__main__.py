@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
-from agentic import dataset, wiring
+from agentic import dataset, tracing, wiring
 from agentic.coursedata import CourseDir, curriculum_path
 from agentic.standards.loader import normalize_rows, read_xlsx
 from agentic.__main__ import _context, _err, _strands, reasoning_levels
@@ -439,6 +439,25 @@ def _fill_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _analyst_sim(args: argparse.Namespace) -> int:
+    from agentic_lab.analyst_sim import live_run
+
+    if args.assignments <= 0 or args.max_turns <= 0:
+        return _err("--assignments and --max-turns must be positive")
+    if bool(args.student) == args.all_students:
+        return _err("give --student (repeatable) or --all-students, not both")
+    try:
+        path = live_run(lab_settings(), args.course, args.student or [], args.assignments, args.max_turns,
+                        source=args.source)
+    except (LookupError, ValueError, FileNotFoundError) as err:
+        return _err(str(err))
+    except Exception as err:  # noqa: BLE001 - class + status only; the transcript so far is in the reports dir
+        print(f"analyst-sim failed: {_failure(err)}", file=sys.stderr)
+        return 1
+    print(f"transcript: {path}")
+    return 0
+
+
 def _spot_check(args: argparse.Namespace) -> int:
     from agentic_lab.spot_check import build_spot_check, latest_log
 
@@ -556,8 +575,24 @@ def main(argv: list[str] | None = None) -> int:
     fd.add_argument("--through-week", type=int, default=7, help="last week to fill (default 7: trends are still moving)")
     fd.add_argument("--reset", action="store_true", help="delete the 2.00 classrooms' review results first (DEV/DEMO)")
     fd.set_defaults(func=_fill_demo)
+    asim = sub.add_parser("analyst-sim", help="a synthetic teacher and student talk class reports through with the "
+                                              "analyst (real models; scratch database)")
+    asim.add_argument("--course", required=True, help="course version, e.g. 2.00-control")
+    asim.add_argument("--student", action="append", metavar="PREFIX",
+                      help="student hash prefix; repeat for more students")
+    asim.add_argument("--all-students", action="store_true", help="every student on the course roster")
+    asim.add_argument("--source", choices=["review", "answer-key"], default="review",
+                      help="findings from real reviews (default) or the answer key (no review model; the teacher "
+                           "summaries still use the summary model)")
+    asim.add_argument("--assignments", type=int, default=3, help="how many assignments, in order (default 3)")
+    asim.add_argument("--max-turns", type=int, default=40, help="teacher turns per report before it closes incomplete")
+    asim.set_defaults(func=_analyst_sim)
     args = p.parse_args(argv)
-    return args.func(args)
+    tracing.configure(lab_settings(), session_id=tracing.session_name("agentic_lab", args.command))
+    try:
+        return args.func(args)
+    finally:
+        tracing.flush()  # send buffered traces, even when the command failed
 
 
 if __name__ == "__main__":

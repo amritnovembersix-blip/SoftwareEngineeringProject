@@ -325,3 +325,27 @@ def test_course_without_a_classroom_leaves_a_failed_run(tmp_path):
     assert client.post("/events/submission-graded", json=event(), headers=HOOK).status_code == 202
     traces = [x for x in app.state.runs._runs.values() if x.run_type == "trend_analysis"]
     assert [(x.status, x.error) for x in traces] == [("failed", "UnknownClassroom")]
+
+
+def test_automatic_analysis_runs_the_after_analysis_step(tmp_path):
+    calls = []
+    app = create_app(seed(tmp_path), writer_factory=lambda _s: MemoryWriter(),
+                     analytics_reader_factory=lambda _s: InMemoryResultsReader(rows(), courses={COURSE: "c1"}),
+                     analytics_writer_factory=lambda _s: InMemoryAnalyticsWriter(),
+                     analysis_timer_factory=FakeTimer, analysis_spawn=inline,
+                     after_analysis=lambda _s, cid: calls.append(cid))
+    TestClient(app).post("/sweeps", json={"course_id": COURSE}, headers=AUTH)
+    assert calls == ["c1"]
+
+
+def test_after_analysis_failure_keeps_the_analysis_succeeded(tmp_path):
+    def boom(_s, _cid):
+        raise ConnectionError("password=secret")
+
+    app = create_app(seed(tmp_path), writer_factory=lambda _s: MemoryWriter(),
+                     analytics_reader_factory=lambda _s: InMemoryResultsReader(rows(), courses={COURSE: "c1"}),
+                     analytics_writer_factory=lambda _s: InMemoryAnalyticsWriter(),
+                     analysis_timer_factory=FakeTimer, analysis_spawn=inline, after_analysis=boom)
+    TestClient(app).post("/sweeps", json={"course_id": COURSE}, headers=AUTH)
+    runs = [r for r in app.state.runs._runs.values() if r.run_type == "trend_analysis"]
+    assert len(runs) == 1 and runs[0].status == "succeeded"

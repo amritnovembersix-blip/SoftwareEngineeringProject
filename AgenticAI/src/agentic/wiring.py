@@ -1,11 +1,13 @@
 """Composition point: the only module that names concrete Adapters."""
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from functools import lru_cache
 
 from agentic.analytics.base import AnalyticsWriter, ResultsReader
 from agentic.analytics.memory import InMemoryAnalyticsWriter
 from agentic.analytics.postgres import PostgresAnalyticsWriter, PostgresResultsReader
+from agentic import tracing
 from agentic.config import Settings
 from agentic.decisions.base import DecisionModel
 from agentic.decisions.fake import FakeDecisionModel
@@ -25,6 +27,8 @@ from agentic.results.base import ResultsWriter
 from agentic.results.postgres_writer import PostgresResultsWriter
 from agentic.review.graph import Reviewer, build_graph
 from agentic.review.v2.graph import ROOT_CAUSE_PROMPT, ReviewerV2, build_v2_graph, effective_profile
+from agentic.summaries.assignment import SUMMARY_PROMPT
+from agentic.summaries.safety import Claim, SummaryDraft
 from agentic.review.v2.options import ResolvedOptions, ReviewOptions
 from agentic.review.v2.schemas import (
     PerStandardOut, ProgressionJudgment, ProgressionOut, RootCauseOut, SegmentEvidence, StandardJudgment,
@@ -44,6 +48,7 @@ from agentic.tuning import load_conditions, load_profile, load_prompt, tuning_ha
 _ASSESS_CODE = re.compile(r"^- (\S+) \|", re.MULTILINE)
 _CANDIDATE_CODE = re.compile(r"^\s+- (\S+) \|", re.MULTILINE)
 _PARAGRAPH = re.compile(r"^¶(\d+) ", re.MULTILINE)
+_LISTED_CODE = re.compile(r"^- ([0-9][\w.\-]*)", re.MULTILINE)  # a summary prompt's finding / met lines
 _GROUP = re.compile(r"^## ", re.MULTILINE)
 _STEP_GRADE = re.compile(r"^- \S+ \(grade (\d+)\) \|", re.MULTILINE)
 
@@ -138,7 +143,12 @@ def demo_fake_chat(extra_handlers: dict | None = None) -> FakeChatModel:
                                                         for c in _CLUSTER_CODE.findall(block)]))
         return ArbiterOut(clusters=out)
 
-    return FakeChatModel({AssessmentOut: assess, AnalysisOut: analyze, JudgmentOut: judge,
+    def summary(_system: str, user: str) -> SummaryDraft:
+        """One claim per listed standard (the first three), citing it."""
+        codes = list(dict.fromkeys(_LISTED_CODE.findall(user)))[:3]
+        return SummaryDraft(claims=[Claim(text=f"Evidence on {c} in this work.", citations=[c]) for c in codes])
+
+    return FakeChatModel({SummaryDraft: summary, AssessmentOut: assess, AnalysisOut: analyze, JudgmentOut: judge,
                           PerStandardOut: per_standard, ProgressionOut: progression, StepOut: search,
                           RootCauseOut: root_cause, PlannerOut: planner, CriticOut: critic, ArbiterOut: arbiter,
                           **(extra_handlers or {})})
@@ -158,7 +168,44 @@ def _shared_limiter(provider: str, model: str, rpm: int,
     return RateLimiter(rpm, tpm=tpm, rpd=rpd)
 
 
+def build_agent_model(s: Settings, script: list | None = None):
+    """The class analyst's tool-calling chat model (a LangChain BaseChatModel) from LLM_PROVIDER, ANALYST_MODEL
+    (else LLM_MODEL) and LLM_API_KEY. `script` is the fake's replies, for tests."""
+    from agentic.llm.agent_model import ScriptedAgentModel
+
+    provider = "fake" if s.fake_llm else s.llm_provider
+    if provider == "fake":
+        return ScriptedAgentModel(script=script) if script is not None else ScriptedAgentModel()
+    if provider == "gemini":
+        from langchain_core.rate_limiters import InMemoryRateLimiter
+        from langchain_google_genai import ChatGoogleGenerativeAI
+
+        return ChatGoogleGenerativeAI(model=s.analyst_model or s.llm_model, google_api_key=s.llm_api_key,
+                                      timeout=s.llm_timeout_s,
+                                      rate_limiter=InMemoryRateLimiter(requests_per_second=s.llm_rpm / 60))
+    if provider == "anthropic":
+        from langchain_anthropic import ChatAnthropic
+        from langchain_core.rate_limiters import InMemoryRateLimiter
+
+        # The analyst's step text changes the system prompt between calls, so earlier signed thinking blocks no
+        # longer match; drop_block has the API drop them (the model thinks again) instead of rejecting the request.
+        # max_tokens covers adaptive thinking plus the reply (4096 ran out mid-thought on a long report); 16000
+        # keeps a non-streaming call under the SDK's long-request limit.
+        return ChatAnthropic(model=s.analyst_model or s.llm_model, api_key=s.llm_api_key,
+                             default_request_timeout=s.llm_timeout_s, max_tokens=16000,
+                             thinking={"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+                             betas=["thinking-binding-controls-2026-08-01"],
+                             rate_limiter=InMemoryRateLimiter(requests_per_second=s.llm_rpm / 60))
+    raise ValueError(f"unknown LLM_PROVIDER {provider!r}")
+
+
 def build_chat(s: Settings) -> ChatModel:
+    """The chat model LLM_PROVIDER names, wrapped in a TracingChatModel when Langfuse tracing is on."""
+    chat = _build_chat(s)
+    return tracing.TracingChatModel(chat) if tracing.enabled() else chat
+
+
+def _build_chat(s: Settings) -> ChatModel:
     provider = "fake" if s.fake_llm else s.llm_provider
     if provider == "fake":
         return demo_fake_chat()
@@ -197,10 +244,20 @@ def build_decision(s: Settings) -> DecisionModel | None:
     raise ValueError(f"unknown DECISION_PROVIDER {s.decision_provider!r}")
 
 
+def lms_source_for(s: Settings, version: str | None = None) -> str:
+    """"jsonl" or "coursedir" for one class version. LMS_SOURCE=auto picks the v2 course folder when the version has
+    one (DATA_DIR/courses/<version>/course.json), else the legacy classroom files, so the MVP class (1.01) and the
+    English 9 twins (2.00-control, 2.00-intervention) can be reviewed by the same service."""
+    if s.lms_source != "auto":
+        return s.lms_source
+    v = version or s.classroom
+    return "coursedir" if (Path(s.data_dir) / "courses" / v / "course.json").is_file() else "jsonl"
+
+
 def build_lms(s: Settings, version: str | None = None) -> LMSClient:
-    if s.lms_source == "coursedir":
+    if lms_source_for(s, version) == "coursedir":
         return CourseDirLMSClient(s.data_dir, version or s.classroom)
-    return JsonlLMSClient(s.data_dir, version or s.classroom)  # lms_source is validated as jsonl or coursedir
+    return JsonlLMSClient(s.data_dir, version or s.classroom)
 
 
 def connect(s: Settings, autocommit: bool = True):
@@ -223,6 +280,82 @@ def build_analytics_reader(s: Settings) -> ResultsReader:
 
 def build_analytics_writer(s: Settings) -> AnalyticsWriter:
     return PostgresAnalyticsWriter(connect(s))
+
+
+class CourseLMS:
+    """Routes each LMS call to the client for its course (the analyst reads excerpts across courses)."""
+
+    def __init__(self, s: Settings):
+        self.s = s
+
+    def get_assignment(self, course_id, assignment_id):
+        return build_course_lms(self.s, course_id).get_assignment(course_id, assignment_id)
+
+    def get_submission(self, course_id, assignment_id, user_id):
+        return build_course_lms(self.s, course_id).get_submission(course_id, assignment_id, user_id)
+
+
+def build_analyst_checkpointer(s: Settings):
+    """The LangGraph Postgres checkpointer on its own connection; creates its tables on first use."""
+    import psycopg
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg.rows import dict_row
+
+    conn = psycopg.connect(s.database_url_local, autocommit=True, prepare_threshold=0, row_factory=dict_row)
+    saver = PostgresSaver(conn)
+    saver.setup()
+    return saver
+
+
+def build_analyst_deps(s: Settings, conn):
+    """The class analyst's stores and models over one Postgres connection."""
+    from agentic.analyst.config import load_analyst_config
+    from agentic.analyst.data import PostgresClassData
+    from agentic.analyst.lifecycle import Deps
+    from agentic.analyst.report import PostgresReportStore
+    from agentic.summaries.overview import load_summary_config
+    from agentic.summaries.store import PostgresSummaryStore
+
+    return Deps(store=PostgresReportStore(conn), summaries=PostgresSummaryStore(conn), data=PostgresClassData(conn),
+                chat=build_chat(s), cfg=load_analyst_config(s.config_dir, s.prompts_dir),
+                summary_cfg=load_summary_config(s.config_dir), prompts_dir=s.prompts_dir)
+
+
+def after_analysis(s: Settings, classroom_id: str) -> dict[str, int]:
+    """What follows a saved class analysis: a baseline AI overview for each enrolled student whose summaries,
+    trends or comments changed, then the class report opens or grows. Returns counts by kind.
+    A report failure is logged by class name and never undoes the overviews."""
+    import logging
+    from datetime import datetime, timezone
+
+    from agentic.analyst.lifecycle import on_analysis
+    from agentic.summaries.overview import concept_rows, load_summary_config, write_baseline_overviews
+    from agentic.summaries.store import PostgresSummaryStore
+
+    with connect(s) as conn:
+        students = [r[0] for r in conn.execute(
+            "SELECT student_id FROM enrollment WHERE classroom_id = %s ORDER BY student_id", (classroom_id,))]
+        n = write_baseline_overviews(build_chat(s), PostgresSummaryStore(conn),
+                                     lambda c, st: concept_rows(conn, c, st), classroom_id, students,
+                                     load_summary_config(s.config_dir), s.prompts_dir)
+        opened = 0
+        try:
+            with conn.transaction():
+                opened = int(on_analysis(build_analyst_deps(s, conn), classroom_id,
+                                         datetime.now(timezone.utc)) is not None)
+        except Exception:  # noqa: BLE001 - the analysis already succeeded; the report can open next time
+            logging.getLogger(__name__).exception("class report update failed for %s", classroom_id)
+    return {"overviews": n, "report_open": opened}
+
+
+@contextmanager
+def analyst_session(s: Settings, classroom_id: str):
+    """(deps, lms, checkpointer, model) for chatting with one class's analyst outside the service (CLI)."""
+    conn = connect(s)
+    try:
+        yield build_analyst_deps(s, conn), CourseLMS(s), build_analyst_checkpointer(s), build_agent_model(s)
+    finally:
+        conn.close()
 
 
 def build_memory_analytics_writer() -> AnalyticsWriter:
@@ -336,6 +469,8 @@ def build_v2_reviewer(s: Settings, version: str | None = None, options: Resolved
     if sup is not None:
         refs |= {ref for on, ref in ((sup.planner, sup.planner_prompt), (sup.critic, sup.critic_prompt),
                                      (sup.arbiter, sup.arbiter_prompt)) if on}
+    if options.settings.get("assignment_summary_enabled"):
+        refs.add(SUMMARY_PROMPT)
     templates = {ref: load_prompt(s.prompts_dir, ref) for ref in sorted(refs)}
     chat = build_chat(s)
     decision = build_decision(s.model_copy(update={"verify": options.verify}))
@@ -393,10 +528,15 @@ def build_course_lms(s: Settings, course_id: str) -> LMSClient:
 
 def list_course_ids(s: Settings) -> list[str]:
     """Every course the LMS knows about (JSONL LMS: every classroom with an essays file; course
-    folders: every folder under courses/ that has a course.json)."""
-    if s.lms_source == "coursedir":
+    folders: every folder under courses/ that has a course.json; auto: both, a course folder winning)."""
+    folders: list[str] = []
+    if s.lms_source in ("coursedir", "auto"):
         root = Path(s.data_dir) / "courses"
-        if not root.is_dir():
-            return []
-        return [f"classroom_{d.name}" for d in sorted(root.iterdir()) if (d / "course.json").is_file()]
-    return [dataset.course_id(v) for v in dataset.list_versions(s.data_dir)]
+        if root.is_dir():
+            folders = [f"classroom_{d.name}" for d in sorted(root.iterdir()) if (d / "course.json").is_file()]
+        if s.lms_source == "coursedir":
+            return folders
+    legacy = [dataset.course_id(v) for v in dataset.list_versions(s.data_dir)]
+    if s.lms_source == "jsonl":
+        return legacy
+    return sorted(set(folders) | set(legacy))

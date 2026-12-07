@@ -211,6 +211,42 @@ def test_list_course_ids_for_coursedir(tmp_path):
     assert wiring.list_course_ids(Settings(data_dir=tmp_path / "missing", lms_source="coursedir")) == []
 
 
+
+def _mixed_data_dir(tmp_path):
+    """A DATA_DIR with a legacy classroom file (1.01) and two v2 course folders (0.90 twins)."""
+    import shutil
+
+    shutil.copytree(COURSEDIR, tmp_path, dirs_exist_ok=True)
+    write_essays(tmp_path, "1.01", [essay_row(course_id="classroom_1.01", assignment_id="asg-classroom_1.01-essay1")])
+    return tmp_path
+
+
+def test_auto_source_picks_per_class(tmp_path):
+    """LMS_SOURCE=auto (the default): a class with a course folder uses it, any other class the legacy files."""
+    s = Settings(data_dir=_mixed_data_dir(tmp_path))
+    assert s.lms_source == "auto"
+    assert wiring.lms_source_for(s, "0.90-control") == "coursedir"
+    assert wiring.lms_source_for(s, "1.01") == "jsonl"
+    assert isinstance(wiring.build_course_lms(s, "classroom_0.90-control"), CourseDirLMSClient)
+    assert isinstance(wiring.build_course_lms(s, "classroom_1.01"), JsonlLMSClient)
+    assert wiring.build_course_lms(s, "classroom_0.90-control").get_course("classroom_0.90-control")
+
+
+def test_auto_source_lists_both_kinds_of_class(tmp_path):
+    data = _mixed_data_dir(tmp_path)
+    assert wiring.list_course_ids(Settings(data_dir=data)) == [
+        "classroom_0.90-control", "classroom_0.90-intervention", "classroom_1.01"]
+    # forcing one source lists only that kind
+    assert wiring.list_course_ids(Settings(data_dir=data, lms_source="jsonl")) == ["classroom_1.01"]
+    assert wiring.list_course_ids(Settings(data_dir=data, lms_source="coursedir")) == [
+        "classroom_0.90-control", "classroom_0.90-intervention"]
+
+
+def test_forced_source_ignores_course_folders(tmp_path):
+    s = Settings(data_dir=_mixed_data_dir(tmp_path), lms_source="jsonl")
+    assert wiring.lms_source_for(s, "0.90-control") == "jsonl"
+
+
 def test_v2_chats_one_per_distinct_reviewer_model(monkeypatch):
     """Ruling T9b: a reviewer's `model` gets its own chat; blank uses the default chat."""
     from agentic.tuning import Profile, ReviewerSpec
@@ -282,3 +318,17 @@ def test_v2_reviewer_loads_the_step_prompts_only_when_on(monkeypatch):
     off = ReviewOptions(critic=False).resolve(s, {"root_cause_enabled": False})
     wiring.build_v2_reviewer(s, options=off)
     assert "critic.v1" not in seen["templates"] and "arbiter.v2" in seen["templates"]
+
+
+def test_build_chat_wraps_only_when_tracing_on():
+    from tracing_fakes import FakeLangfuse, on_settings
+
+    from agentic import tracing
+
+    tracing.reset()
+    try:
+        assert not isinstance(wiring.build_chat(Settings(fake_llm=True)), tracing.TracingChatModel)
+        tracing.configure(on_settings(), client=FakeLangfuse())
+        assert isinstance(wiring.build_chat(Settings(fake_llm=True)), tracing.TracingChatModel)
+    finally:
+        tracing.reset()

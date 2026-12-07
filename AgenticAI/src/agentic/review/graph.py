@@ -4,6 +4,7 @@ from collections.abc import Iterator
 
 from langgraph.graph import END, START, StateGraph
 
+from agentic import tracing
 from agentic.decisions.base import DecisionModel
 from agentic.lms.base import LMSClient
 from agentic.models import ReviewResult, SubmissionRef
@@ -15,7 +16,8 @@ from agentic.review.strategies import StandardsStrategy
 def _timed(name, fn):
     def wrapper(state):
         start = time.perf_counter()
-        update = fn(state)
+        with tracing.span(name):  # a Langfuse span when tracing is on; the node's model calls nest under it
+            update = fn(state)
         return {**update, "timings": {name: time.perf_counter() - start}}
     return wrapper
 
@@ -54,14 +56,17 @@ class Reviewer:
     def stream(self, ref: SubmissionRef) -> Iterator[tuple[str, float]]:
         self.last_result = None
         final: dict = {}
-        for mode, chunk in self._graph.stream(
-            {"submission_ref": ref, "dropped": [], "timings": {}}, stream_mode=["updates", "values"]
-        ):
-            if mode == "values":
-                final = chunk
-            else:
-                for node, update in chunk.items():
-                    yield node, update["timings"][node]
+        with tracing.review_trace("review", {**tracing.trace_metadata(ref), "pipeline": "mvp",
+                                             "strategy": self._strategy_name}) as finish:
+            for mode, chunk in self._graph.stream(
+                {"submission_ref": ref, "dropped": [], "timings": {}}, stream_mode=["updates", "values"]
+            ):
+                if mode == "values":
+                    final = chunk
+                else:
+                    for node, update in chunk.items():
+                        yield node, update["timings"][node]
+            finish({"llm_calls": final.get("llm_calls")})
         state = final
         self.last_result = ReviewResult(
             submission_ref=state["submission_ref"],

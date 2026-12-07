@@ -1,0 +1,75 @@
+# The class analyst's report (spec 2026-12-03-ai-summaries-and-class-analyst-design.md).
+#
+# Steps run in file order. Set enabled = false to turn one off. To add a step, add a [[step]] and its prompt file
+# (prompts/<prompt>.md); no code is needed when it uses an existing `when` and `done_when`:
+#   when      : always | has_flagged_students | has_student_comments | has_open_questions
+#   done_when : teacher_responded | all_students_covered (needs student_list = flagged | commenters)
+#             | all_questions_resolved | teacher_confirms
+# close_out is required, cannot be disabled, and must be last. A report keeps the steps it opened with.
+
+system_prompt = "analyst/system.v1"
+
+# An open report this old closes as incomplete (unconfirmed drafts saved as not reviewed).
+report_stale_days = 7
+
+# A student is flagged for review when a finding on the assignment has at least this confidence, or a concept
+# needs attention or is declining.
+flag_min_confidence = 0.8
+
+# get_submission_excerpt returns at most this many words of a segment. The excerpt stays in the checkpointed
+# conversation, so it must be a short quote (CLAUDE.md: short quotes may be saved, whole submissions never).
+excerpt_max_words = 60
+
+# Instructions each student's summary follows per report. save_student_instructions skips a student who already has
+# this many (the teacher can replace one), and the summary follows only the newest this many.
+instructions_per_student = 1
+
+[[step]]
+id = "overview"
+enabled = true
+title = "Class overview"
+prompt = "analyst/overview.v1"
+when = "always"
+done_when = "teacher_responded"
+
+[[step]]
+id = "student_review"
+enabled = true
+title = "Students with high-confidence or trending findings"
+prompt = "analyst/student_review.v1"
+when = "has_flagged_students"
+done_when = "all_students_covered"
+student_list = "flagged"
+
+[[step]]
+id = "student_feedback"
+enabled = true
+title = "Student comments"
+prompt = "analyst/student_feedback.v1"
+when = "has_student_comments"
+done_when = "all_students_covered"
+student_list = "commenters"
+
+[[step]]
+id = "teacher_questions"
+enabled = true
+title = "Questions for the teacher"
+prompt = "analyst/teacher_questions.v1"
+when = "has_open_questions"
+done_when = "all_questions_resolved"
+
+[[step]]
+id = "student_instructions"
+enabled = true
+title = "Student summary instructions"
+prompt = "analyst/student_instructions.v1"
+when = "always"
+done_when = "teacher_responded"
+
+[[step]]
+id = "close_out"
+enabled = true
+title = "Close out"
+prompt = "analyst/close_out.v1"
+when = "always"
+done_when = "teacher_confirms"

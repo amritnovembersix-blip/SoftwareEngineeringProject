@@ -38,6 +38,7 @@ class Settings(BaseModel):
     llm_rpm: int = 10
     llm_timeout_s: int = Field(default=120, gt=0)  # per model call; a hung call fails instead of hanging a run
     llm_reasoning: Literal["default", "low", "medium", "high"] = "default"  # blank/default = no setting sent
+    analyst_model: str = ""  # the class analyst's model; blank = LLM_MODEL (same provider and key)
 
     embedding_provider: str = "gemini"
     embedding_model: str = ""
@@ -51,6 +52,12 @@ class Settings(BaseModel):
     jev_model: str = "jev-latest"
     jev_miss_threshold: float = 0.5
     verify: bool = True
+
+    # Langfuse tracing (agentic.tracing): on when all three are set. Dev only; traces hold full prompts.
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_host: str = ""
+    langfuse_enabled: bool = True
 
     fake_llm: bool = False
     review_strategy: str = "full"
@@ -76,7 +83,9 @@ class Settings(BaseModel):
     config_dir: Path = PACKAGE_ROOT / "config"  # tuning: bands.toml, conditions.toml, pricing.toml
     prompts_dir: Path = PACKAGE_ROOT / "prompts"  # prompt templates, <name>.v<N>.md
     classroom: str = "1.01"
-    lms_source: Literal["jsonl", "coursedir"] = "jsonl"  # "jsonl" (legacy classroom files) or "coursedir" (v2 course folders)
+    # "auto" (each class from its v2 course folder when it has one, else the legacy classroom files), "jsonl" (legacy
+    # classroom files only) or "coursedir" (v2 course folders only)
+    lms_source: Literal["auto", "jsonl", "coursedir"] = "auto"
 
     @classmethod
     def load(cls, env_file: Path | None | str = "auto") -> "Settings":
