@@ -47,7 +47,8 @@ function renderAt(url) {
   api.classrooms.mockResolvedValue([{ id: "c1", name: "English 9, Period 1" }]);
   api.students.mockResolvedValue([]);
   api.studentMeetings.mockResolvedValue({ meetings: [] });
-  api.conceptHistory.mockResolvedValue({ points: [] });
+    api.conceptHistory.mockResolvedValue([]);
+
   return render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>

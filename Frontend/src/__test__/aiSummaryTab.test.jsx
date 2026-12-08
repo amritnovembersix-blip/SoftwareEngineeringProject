@@ -106,6 +106,7 @@ describe("AI summary tab, teacher view", () => {
     expect(screen.getByText("Improving on evidence.")).toBeInTheDocument();
     expect(screen.getByText("Auto")).toBeInTheDocument();
     expect(screen.getByText("Earlier versions (1)")).toBeInTheDocument();
+    expect(screen.getByText("1 assignment summarized · 1 released")).toBeInTheDocument();
   });
 
   it("warns when the student's text may have steered the AI", async () => {

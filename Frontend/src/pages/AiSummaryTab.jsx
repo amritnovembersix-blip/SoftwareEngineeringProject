@@ -124,7 +124,15 @@ function CommentBox({ label, buttonLabel, maxLength, allowForStudent = false, on
   );
 }
 // ---------- teacher view ----------
-
+/** e.g. "3 assignments summarized · 2 released · 1 not released yet" */
+function statusLine(list) {
+  const released = list.filter((a) => a.student_summary_released).length;
+  const waiting = list.filter((a) => a.student_summary && !a.student_summary_released).length;
+  const parts = [`${list.length} ${list.length === 1 ? "assignment" : "assignments"} summarized`];
+  if (released) parts.push(`${released} released`);
+  if (waiting) parts.push(`${waiting} not released yet`);
+  return parts.join(" · ");
+}
 function TeacherSummaries({ studentId, classroomId, canComment }) {
   const [summaries, setSummaries] = useState(null);
   const [overviews, setOverviews] = useState(null);
@@ -184,6 +192,7 @@ function TeacherSummaries({ studentId, classroomId, canComment }) {
           )}
 
           <h2 className="section-title">Assignments</h2>
+          {summaries.length > 0 && <p className="small muted">{statusLine(summaries)}</p>}
           {summaries.length === 0 ? (
             <EmptyState title="No assignment summaries yet">They appear after an assignment is reviewed.</EmptyState>
           ) : (
