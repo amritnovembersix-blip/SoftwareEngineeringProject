@@ -2305,3 +2305,23 @@ tr.row-flash {
 .comment .tag {
   margin-left: 6px;
 }
+.tag.tag-ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.tag.tag-warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.student-version {
+  background: var(--accent-soft);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-top: 10px;
+}
+
+.student-version p {
+  margin: 0 0 4px;
+}

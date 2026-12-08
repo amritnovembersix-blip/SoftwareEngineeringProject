@@ -131,10 +131,12 @@ function TeacherSummaries({ studentId, classroomId, canComment }) {
     <Status loading={(!summaries || !overviews) && !error} error={error}>
       {summaries && overviews && (
         <>
-          <PageGuide>
-            The AI writes these after each review. Your comments shape the next version, and a comment marked
-            "For the student" shapes the summary the student sees.
+           <PageGuide>
+            The AI writes these after each review.
+            {canComment &&
+              ' Your comments shape the next version, and a comment marked "For the student" shapes the summary the student sees.'}
           </PageGuide>
+       
 
           <h2 className="section-title">Overview</h2>
           {overviews.length === 0 ? (
@@ -221,22 +223,22 @@ function AssignmentCard({ item: a, canComment, onSaved }) {
       {teacher && (
         <div>
           <p className="row small">
-            <strong>For you</strong> <AiBadge />
+            <strong>{canComment ? "For you" : "Teacher version"}</strong> <AiBadge />
           </p>
           <p>{teacher.body}</p>
         </div>
       )}
-
-      <div>
+            <div className="student-version">
         <p className="row small">
           <strong>Student version</strong>
-          <span className="tag">
+          <span className={`tag ${!student ? "" : a.student_summary_released ? "tag-ok" : "tag-warn"}`}>
             {!student ? "No student version yet" : a.student_summary_released ? "Released" : "Not released yet"}
           </span>
         </p>
         {student && <p>{student.body}</p>}
       </div>
 
+     
       <CommentList comments={a.comments} />
       {/* comments go on the teacher version; "For the student" shapes the student version */}
       {canComment && teacher && (
