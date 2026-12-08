@@ -187,10 +187,11 @@ function TeacherSummaries({ studentId, classroomId, canComment }) {
           {summaries.length === 0 ? (
             <EmptyState title="No assignment summaries yet">They appear after an assignment is reviewed.</EmptyState>
           ) : (
-            summaries.map((a) => (
+            summaries.map((a,i) => (
               <AssignmentCard
                 key={a.assignment_id}
                 item={a}
+                defaultOpen={i === 0}
                 canComment={canComment}
                 onSaved={(saved) => addSummaryComment(a.assignment_id, saved)}
               />
@@ -239,53 +240,65 @@ function OverviewCard({ overview: o, canComment, onSaved }) {
   );
 }
 
-function AssignmentCard({ item: a, canComment, onSaved }) {
+function AssignmentCard({ item: a, defaultOpen = false, canComment, onSaved }) {
   const teacher = a.teacher_summary;
   const student = a.student_summary;
   const flagged = teacher?.injection_suspected || student?.injection_suspected;
+  const status = !student ? "No student version yet" : a.student_summary_released ? "Released" : "Not released yet";
+  const statusClass = !student ? "" : a.student_summary_released ? "tag-ok" : "tag-warn";
   return (
     <section className="card" aria-label={`Summary for ${a.assignment_title}`}>
-      <h3 className="section-title">{a.assignment_title}</h3>
-      <p className="small muted">
-        {a.reviewed_at ? `Reviewed ${formatDate(a.reviewed_at)}` : ""}
-        {a.teacher_versions > 1 ? ` · ${a.teacher_versions} versions` : ""}
-      </p>
-      {flagged && <InjectionWarning />}
-
-      {teacher && (
-        <div>
-          <p className="row small">
-            <strong>{canComment ? "For you" : "Teacher version"}</strong> <AiBadge />
-          </p>
-          <p>{teacher.body}</p>
-        </div>
-      )}
-            <div className="student-version">
-        <p className="row small">
-          <strong>Student version</strong>
-          <span className={`tag ${!student ? "" : a.student_summary_released ? "tag-ok" : "tag-warn"}`}>
-            {!student ? "No student version yet" : a.student_summary_released ? "Released" : "Not released yet"}
+      <details className="ai-assignment" open={defaultOpen}>
+        <summary>
+          <span className="ai-assignment-caret" aria-hidden="true">▸</span>
+          <strong className="ai-assignment-title">{a.assignment_title}</strong>
+          <span className="small muted">
+            {a.reviewed_at ? `Reviewed ${formatDate(a.reviewed_at)}` : ""}
+            {a.teacher_versions > 1 ? ` · ${a.teacher_versions} versions` : ""}
           </span>
-        </p>
-        {student && <p>{student.body}</p>}
-      </div>
+          <span className={`tag ${statusClass}`}>{status}</span>
+          {a.comments.length > 0 && (
+            <span className="small muted">
+              {a.comments.length} {a.comments.length === 1 ? "comment" : "comments"}
+            </span>
+          )}
+        </summary>
 
-     
-      <CommentList comments={a.comments} />
-      {/* comments go on the teacher version; "For the student" shapes the student version */}
-      {canComment && teacher && (
-        <CommentBox
-          label="Comment on this summary"
-          buttonLabel="Add comment"
-          maxLength={2000}
-          allowForStudent
-          onSave={async (text, forStudent) => onSaved(await api.commentOnSummary(teacher.summary_id, text, forStudent))}
-        />
-      )}
+        {flagged && <InjectionWarning />}
+
+        {teacher && (
+          <div>
+            <p className="row small">
+              <strong>{canComment ? "For you" : "Teacher version"}</strong> <AiBadge />
+            </p>
+            <p>{teacher.body}</p>
+          </div>
+        )}
+
+        {student && (
+          <div className="student-version">
+            <p className="small">
+              <strong>Student version</strong>
+            </p>
+            <p>{student.body}</p>
+          </div>
+        )}
+
+        <CommentList comments={a.comments} />
+        {/* comments go on the teacher version; "For the student" shapes the student version */}
+        {canComment && teacher && (
+          <CommentBox
+            label="Comment on this summary"
+            buttonLabel="Add comment"
+            maxLength={2000}
+            allowForStudent
+            onSave={async (text, forStudent) => onSaved(await api.commentOnSummary(teacher.summary_id, text, forStudent))}
+          />
+        )}
+      </details>
     </section>
   );
 }
-
 // ---------- student view ----------
 
 function StudentSummaries({ studentId }) {

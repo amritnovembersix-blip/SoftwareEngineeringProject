@@ -2325,3 +2325,37 @@ tr.row-flash {
 .student-version p {
   margin: 0 0 4px;
 }
+.ai-assignment > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ai-assignment > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ai-assignment-caret {
+  display: inline-block;
+  transition: transform 0.15s;
+  color: var(--muted);
+}
+
+.ai-assignment[open] .ai-assignment-caret {
+  transform: rotate(90deg);
+}
+
+.ai-assignment-title {
+  font-size: 16px;
+}
+
+.ai-assignment[open] > summary {
+  margin-bottom: 12px;
+}
+
+.ai-assignment .warn-note {
+  margin-bottom: 12px;
+}
