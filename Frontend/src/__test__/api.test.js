@@ -138,3 +138,34 @@ describe("decidePair", () => {
     expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ status: "rejected", from: "approved" });
   });
 });
+
+describe("AI summary endpoints", () => {
+  it("builds the teacher read URLs with the class filter", async () => {
+    mockFetch(200, { assignments: [] });
+    await api.assignmentSummaries("s 1", { classroomId: "c1" });
+    expect(global.fetch.mock.calls[0][0]).toMatch(/\/students\/s%201\/assignment-summaries\?classroom_id=c1$/);
+    mockFetch(200, { overviews: [] });
+    await api.studentOverview("s1", { classroomId: "c1" });
+    expect(global.fetch.mock.calls[0][0]).toMatch(/\/students\/s1\/overview\?classroom_id=c1$/);
+  });
+
+  it("posts teacher comments with for_student, and student replies with text only", async () => {
+    mockFetch(201, {});
+    await api.commentOnSummary("x1", "Hi", true);
+    let [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/assignment-summaries\/x1\/comments$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Hi", for_student: true });
+
+    mockFetch(201, {});
+    await api.commentOnOverview("o1", "Hi");
+    [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/student-overviews\/o1\/comments$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Hi", for_student: false });
+
+    mockFetch(201, {});
+    await api.replyToSummary("ss1", "Thanks");
+    [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/student-summaries\/ss1\/comments$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Thanks" });
+  });
+});
