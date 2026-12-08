@@ -219,6 +219,25 @@ export const api = {
   // Review class
   startReview: (classroomId) => request("POST", `/classrooms/${enc(classroomId)}/reviews`),
   reviewProgress: (runId) => request("GET", `/reviews/${enc(runId)}`),
+
+  // AI summaries, teacher side (backend PRs #51, #52)
+  assignmentSummaries: (studentId, { classroomId, assignmentId } = {}) =>
+    request(
+      "GET",
+      `/students/${enc(studentId)}/assignment-summaries${qs({ classroom_id: classroomId, assignment_id: assignmentId })}`
+    ),
+  studentOverview: (studentId, { classroomId } = {}) =>
+    request("GET", `/students/${enc(studentId)}/overview${qs({ classroom_id: classroomId })}`),
+  // forStudent: an instruction that shapes the student's own summary
+  commentOnSummary: (summaryId, text, forStudent = false) =>
+    request("POST", `/assignment-summaries/${enc(summaryId)}/comments`, { body: { text, for_student: forStudent } }),
+  commentOnOverview: (overviewId, text, forStudent = false) =>
+    request("POST", `/student-overviews/${enc(overviewId)}/comments`, { body: { text, for_student: forStudent } }),
+
+  // AI summaries, student side (backend PR #53): released summaries only
+  mySummaries: (studentId) => request("GET", `/students/${enc(studentId)}/student-summaries`),
+  replyToSummary: (summaryId, text) =>
+    request("POST", `/student-summaries/${enc(summaryId)}/comments`, { body: { text } }),
 };
 
 // ------------------------------------
