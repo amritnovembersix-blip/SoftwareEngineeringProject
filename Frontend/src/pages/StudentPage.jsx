@@ -27,6 +27,8 @@ import FindingsTab from "./FindingsTab.jsx";
 import MeetingsCard from "../components/MeetingsCard.jsx";
 import PeerTutoringCard from "../components/PeerTutoringCard.jsx";
 
+import AiSummaryTab from "./AiSummaryTab.jsx";
+
 const basisText = (basis) => {
   const m = /^(\d+)\/(\d+)$/.exec(basis || "");
   return m ? `${m[1]} of last ${m[2]}` : basis || "—";
@@ -439,6 +441,7 @@ export default function StudentPage({ studentId: sid, classroomId: cid, studentM
                 { to: base, label: "Skills", end: true },
                 { to: `${base}/findings`, label: "Flagged this term", count: findings?.length },
                 { to: `${base}/strengths`, label: "Strengths", count: strengths?.length },
+                { to: `${base}/ai-summary`, label: "AI summary" },
                 ...(studentMode
                   ? []
                   : [
@@ -470,6 +473,17 @@ export default function StudentPage({ studentId: sid, classroomId: cid, studentM
                 }
               />
               <Route path="strengths" element={<StrengthsTab strengths={strengths} />} />
+              <Route
+                path="ai-summary"
+                element={
+                  <AiSummaryTab
+                    studentId={studentId}
+                    classroomId={classroomId}
+                    studentMode={studentMode}
+                    canComment={!studentMode && getUser()?.role === "teacher"}
+                  />
+                }
+              />
               {!studentMode && (
                 <Route
                   path="peer-tutoring"
