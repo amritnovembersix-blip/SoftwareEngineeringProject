@@ -11,7 +11,7 @@ One AI analyst conversation per teacher and class, run by the agentic service. T
 Tables `class_report`, `report_student` and `analyst_question` come from the agentic side's migration.
 """
 import uuid
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
@@ -35,9 +35,9 @@ def _proxy_error(err: AgenticError) -> HTTPException:
 
 
 class Message(BaseModel):
-    message: str = Field(..., max_length=4000)
+    text: str = Field(..., max_length=8000)
 
-    @field_validator("message")
+    @field_validator("text")
     @classmethod
     def _not_blank(cls, v: str) -> str:
         if not v.strip():
@@ -45,47 +45,56 @@ class Message(BaseModel):
         return v.strip()
 
 
-@router.post("/classrooms/{classroom_id}/analyst/messages")
-def send_message(classroom_id: str, body: Message, user: CurrentUser = Depends(current_user)):
-    """Send the teacher's message to the class analyst. The reply streams back as SSE (text, tool
-    activity such as "Reading Jordan's findings…", confirmation requests, step changes), exactly as
-    the agentic service sends it. Teacher of the class only: 403 for admins, students, other teachers."""
-    require_class_teacher(user, classroom_id, _CHAT)
-    try:
-        chunks = agentic_client.analyst_stream(classroom_id, user.teacher_id, {"message": body.message})
-    except AgenticError as err:
-        raise _proxy_error(err) from None
+def _sse(chunks) -> StreamingResponse:
     return StreamingResponse(chunks, media_type="text/event-stream", headers={
         "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
+@router.post("/classrooms/{classroom_id}/analyst/messages")
+def send_message(classroom_id: str, body: Message, user: CurrentUser = Depends(current_user)):
+    """Send the teacher's message to the class analyst. The reply streams back as SSE, exactly as
+    the agentic service sends it: `text` ({"delta"}), `tool` ({"name"}, e.g. to show "Reading
+    findings…"), `confirm` ({"id", "tool", "args", "count"}), `step` ({"steps"}), `error` ({"type"})
+    and finally `done`. Teacher of the class only: 403 for admins, students, other teachers;
+    409 while the analyst is still answering an earlier message."""
+    require_class_teacher(user, classroom_id, _CHAT)
+    try:
+        return _sse(agentic_client.analyst_stream(classroom_id, user.teacher_id, body.text))
+    except AgenticError as err:
+        raise _proxy_error(err) from None
+
+
 class Confirmation(BaseModel):
     decision: Literal["approve", "edit", "reject"]
-    text: str | None = Field(None, max_length=8000, description="The teacher's edited text, for 'edit'")
+    args: dict[str, Any] | None = Field(None, description="For 'edit': the write's new arguments "
+                                        "(the `args` of the confirm event, changed by the teacher)")
+    message: str | None = Field(None, max_length=2000, description="For 'reject': why, for the analyst")
 
     @model_validator(mode="after")
-    def _edit_needs_text(self):
-        if self.decision == "edit" and not (self.text or "").strip():
-            raise ValueError("an edit needs the edited text")
+    def _edit_needs_args(self):
+        if self.decision == "edit" and not self.args:
+            raise ValueError("an edit needs the changed args")
         return self
 
 
 @router.post("/classrooms/{classroom_id}/analyst/confirmations/{confirmation_id}")
 def answer_confirmation(classroom_id: str, confirmation_id: str, body: Confirmation,
-                        user: CurrentUser = Depends(current_user)) -> dict:
+                        user: CurrentUser = Depends(current_user)):
     """Approve, edit or reject a write the analyst asked to make (save overviews, save a comment,
-    close the report). The agentic service's answer is passed back; 409 if it was already answered."""
+    close the report). The analyst then carries on, so the answer streams back as SSE like a
+    message; 409 if that confirmation is not waiting any more."""
     require_class_teacher(user, classroom_id, _CHAT)
     try:
-        return agentic_client.analyst_confirm(classroom_id, user.teacher_id, confirmation_id,
-                                              body.model_dump(exclude_none=True))
+        return _sse(agentic_client.analyst_confirm(classroom_id, user.teacher_id, confirmation_id,
+                                                   body.decision, body.args, body.message))
     except AgenticError as err:
         raise _proxy_error(err) from None
 
 
 @router.get("/classrooms/{classroom_id}/analyst/thread")
 def get_thread(classroom_id: str, user: CurrentUser = Depends(current_user)) -> dict:
-    """The teacher's conversation with this class's analyst, and the open report's status."""
+    """The teacher's conversation with this class's analyst (`messages`), the open report's steps
+    (`report`) and any write waiting for approval (`pending_confirmation`)."""
     require_class_teacher(user, classroom_id, _CHAT)
     try:
         return agentic_client.analyst_thread(classroom_id, user.teacher_id)

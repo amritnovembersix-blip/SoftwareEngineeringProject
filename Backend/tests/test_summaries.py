@@ -26,13 +26,14 @@ if not ensure_tables():
 
 def _summary(sub, audience, body, released=False, minutes_ago=0, injection=False):
     return str(db.execute("""
-        INSERT INTO assignment_summary (submission_id, audience, body, citations, injection_suspected,
-                                        released_at, prompt_version, model, created_at)
-        VALUES (%s, %s, %s, %s, %s, CASE WHEN %s THEN now() END, 'summary_assignment.v1', 'fake',
-                now() - make_interval(mins => %s))
+        INSERT INTO assignment_summary (submission_id, student_id, classroom_id, assignment_id, audience, body,
+                                        citations, injection_suspected, released_at, prompt_version, model,
+                                        created_at)
+        SELECT s.id, s.student_id, a.classroom_id, a.id, %s, %s, %s, %s, CASE WHEN %s THEN now() END,
+               'summary_assignment.v1', 'fake', now() - make_interval(mins => %s)
+        FROM submission s JOIN assignment a ON a.id = s.assignment_id WHERE s.id = %s
         RETURNING id
-    """, (sub, audience, body, json.dumps([{"standard": "9-10.W.3.A"}]), injection, released,
-          minutes_ago))[0]["id"])
+    """, (audience, body, json.dumps(["9-10.W.3.A"]), injection, released, minutes_ago, sub))[0]["id"])
 
 
 def _subs(student, n):
@@ -74,8 +75,8 @@ def world():
         "admin": make_token(TAG, "admin", "admin"),
         "student": make_token(TAG, "student", "student", student_id=kid),
     }
-    w["ov_old"] = str(db.execute("""INSERT INTO student_overview (student_id, classroom_id, body, source, created_at)
-        VALUES (%s, %s, 'Baseline overview.', 'auto', now() - interval '1 hour') RETURNING id""", (kid, CLS))[0]["id"])
+    w["ov_old"] = str(db.execute("""INSERT INTO student_overview (student_id, classroom_id, body, source, mode, created_at)
+        VALUES (%s, %s, 'Baseline overview.', 'auto', 'rewrite', now() - interval '1 hour') RETURNING id""", (kid, CLS))[0]["id"])
     w["ov"] = str(db.execute("""INSERT INTO student_overview (student_id, classroom_id, body, source, mode, based_on_id)
         VALUES (%s, %s, 'Reviewed overview.', 'teacher_reviewed', 'update', %s) RETURNING id""",
                              (kid, CLS, w["ov_old"]))[0]["id"])

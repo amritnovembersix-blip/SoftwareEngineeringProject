@@ -254,22 +254,26 @@ Code: `app/routers/summaries.py`, `app/routers/analyst.py`, `app/agentic_client.
 | `POST /student-overviews/{id}/comments` | Same body and rules, on a student overview |
 | `GET /students/{id}/student-summaries` | `{student_id, summaries}`: only **released** student summaries (`released_at` set), each with `my_comments` (the student's own replies). No teacher comments, no `injection_suspected`. A student asking for another student: **403**. A teacher gets exactly what the student sees |
 | `POST /student-summaries/{id}/comments` | Student only. Body `{"text": "≤ 1000 chars"}`. **201** `{comment_id, created_at, message: "Thank you, your teacher will see this."}`. Never calls the AI. **403** for anyone but that student, or a summary not yet released |
-| `POST /classrooms/{id}/analyst/messages` | Body `{"message": "≤ 4000 chars"}`. Returns `text/event-stream`, passed through from the agentic service unbuffered. If the agentic service drops mid-reply, the stream ends with `event: error` |
-| `POST /classrooms/{id}/analyst/confirmations/{confirmation_id}` | Body `{"decision": "approve" \| "edit" \| "reject", "text": "…"}`; `text` is required for `edit`. Returns the agentic service's answer; **409** if already answered |
-| `GET /classrooms/{id}/analyst/thread` | The agentic service's answer, passed through |
-| `POST /classrooms/{id}/analyst/reports` | Body `{"assignment_id": "…"}`. **201** with the agentic service's answer; **422** if the assignment isn't in the class |
+| `POST /classrooms/{id}/analyst/messages` | Body `{"text": "≤ 8000 chars"}`. Returns `text/event-stream`, passed through from the agentic service unbuffered. Events: `text` (`{"delta"}`), `tool` (`{"name"}`), `confirm` (`{"id", "tool", "args", "count"}`), `step` (`{"steps"}`), `error` (`{"type"}`), then `done`. If the agentic service drops mid-reply, the stream ends with `error` and `done`. **409** while the analyst is still answering |
+| `POST /classrooms/{id}/analyst/confirmations/{confirmation_id}` | Body `{"decision": "approve" \| "edit" \| "reject", "args": {…}, "message": "…"}`. `args` (the confirm event's `args`, changed by the teacher) is required for `edit`; `message` (why, ≤ 2000 chars) is optional for `reject`. The analyst then carries on, so this also returns `text/event-stream`, like a message. **409** if that confirmation is not waiting |
+| `GET /classrooms/{id}/analyst/thread` | `{messages: [{role: "teacher" \| "analyst", text}], report: {id, assignment_id, steps} \| null, pending_confirmation: {id, tool, args, count} \| null}`, passed through |
+| `POST /classrooms/{id}/analyst/reports` | Body `{"assignment_id": "…"}`. **201** `{report_id}`; **422** if the assignment isn't in the class; **409** if a report is already open for it |
 | `GET /classrooms/{id}/analyst/report` | `{classroom_id, report}`: the open report (`steps` snapshot with each step's status, `students` with `list` and `status`, `questions`), or `null`. For the progress strip |
 | `GET /classrooms/{id}/reports` | `{classroom_id, reports}`: every report, newest first, with `status_label` (In progress, Done, Closed unfinished), `student_count`, `students_pending`, `question_count` |
 | `GET /classrooms/{id}/reports/{report_id}` | One report with `students` and `questions`. **404** if it isn't this class's |
 
 Access (NFR6): the four chat endpoints are for the class's **own teacher** only: **403** for admins,
-students and other teachers. The backend adds the service token and sends the teacher id from the
-login token in the `X-Teacher-Id` header; it never takes a teacher id from the request body. Report
-reads follow the normal class rules (teacher of the class, or an admin).
+students and other teachers. The backend adds the service token and the teacher id from the login
+token, never from the browser's request, in the shape `contracts/agentic-api.yaml` gives: `teacher_id`
+in the JSON body (messages, confirmations, reports) or the query string (thread). Agentic errors
+(`{"error": {"message"}}`) reach the browser as `{"detail": message}` with the same status (401 from
+the service becomes 502, other 5xx become 502). Report reads follow the normal class rules (teacher
+of the class, or an admin).
 
-The tables come from the agentic side's migration. Until it lands, the tests create them from
-`tests/fixtures/summaries_schema.sql` (the spec's column lists; `IF NOT EXISTS`, so it changes
-nothing once the real migration has run).
+The tables come from the agentic migration `V12__summaries_and_analyst.sql`. Until it is synced to
+team `main`, the tests create them from `tests/fixtures/summaries_schema.sql`, a copy of V12 with
+`IF NOT EXISTS` guards: the tests pass with or without V12, and the fixture can be deleted once V12
+is on `main`.
 
 ## When something is down
 

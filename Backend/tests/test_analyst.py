@@ -25,7 +25,8 @@ OTHER_CLS = "classroom_2.00-intervention"
 if not ensure_tables():
     pytest.skip("needs the demo data (seed-demo, fill-demo)", allow_module_level=True)
 
-SSE = [b'event: text\ndata: {"text": "Hello"}\n\n', b'event: step\ndata: {"step": "overview"}\n\n']
+SSE = [b'event: text\ndata: {"delta": "Hello"}\n\n', b'event: step\ndata: {"steps": []}\n\n',
+       b'event: done\ndata: {}\n\n']
 
 
 @pytest.fixture(scope="module")
@@ -76,14 +77,14 @@ def calls(monkeypatch):
 
     def record(name, result):
         def fn(*args):
-            log["calls"].append((name, args))
+            log["calls"].append((name, args))  # positional, as the router calls them
             if log["fail"]:
                 raise log["fail"]
             return result(*args) if callable(result) else result
         return fn
 
     monkeypatch.setattr(agentic_client, "analyst_stream", record("stream", lambda *a: iter(SSE)))
-    monkeypatch.setattr(agentic_client, "analyst_confirm", record("confirm", {"status": "approved"}))
+    monkeypatch.setattr(agentic_client, "analyst_confirm", record("confirm", lambda *a: iter(SSE)))
     monkeypatch.setattr(agentic_client, "analyst_thread", record("thread", {"messages": [], "report": None}))
     monkeypatch.setattr(agentic_client, "analyst_start_report",
                         record("report", lambda cid, tid, aid: {"report_id": "r1", "assignment_id": aid}))
@@ -95,18 +96,18 @@ def calls(monkeypatch):
 
 def test_message_streams_sse_through(world, calls):
     r = client.post(f"/classrooms/{CLS}/analyst/messages",
-                    json={"message": " How is Jordan doing? ", "teacher_id": "someone-else"}, headers=world["teacher"])
+                    json={"text": " How is Jordan doing? ", "teacher_id": "someone-else"}, headers=world["teacher"])
     assert r.status_code == 200, r.text
     assert r.headers["content-type"].startswith("text/event-stream")
     assert r.content == b"".join(SSE)
     # the teacher id comes from the login, never from the request body
-    assert calls["calls"] == [("stream", (CLS, "demo-teacher", {"message": "How is Jordan doing?"}))]
+    assert calls["calls"] == [("stream", (CLS, "demo-teacher", "How is Jordan doing?"))]
 
 
 @pytest.mark.parametrize("who, code", [("admin", 403), ("student", 403), ("other_teacher", 403)])
 def test_chat_is_for_the_class_teacher_only(world, calls, who, code):
     h = world[who]
-    assert client.post(f"/classrooms/{CLS}/analyst/messages", json={"message": "hi"}, headers=h).status_code == code
+    assert client.post(f"/classrooms/{CLS}/analyst/messages", json={"text": "hi"}, headers=h).status_code == code
     assert client.get(f"/classrooms/{CLS}/analyst/thread", headers=h).status_code == code
     assert client.post(f"/classrooms/{CLS}/analyst/confirmations/c1", json={"decision": "approve"},
                        headers=h).status_code == code
@@ -116,17 +117,17 @@ def test_chat_is_for_the_class_teacher_only(world, calls, who, code):
 
 
 def test_chat_needs_login_and_a_real_class(world, calls):
-    assert client.post(f"/classrooms/{CLS}/analyst/messages", json={"message": "hi"}).status_code == 401
-    assert client.post("/classrooms/no-such-class/analyst/messages", json={"message": "hi"},
+    assert client.post(f"/classrooms/{CLS}/analyst/messages", json={"text": "hi"}).status_code == 401
+    assert client.post("/classrooms/no-such-class/analyst/messages", json={"text": "hi"},
                        headers=world["teacher"]).status_code == 404
-    assert client.post(f"/classrooms/{CLS}/analyst/messages", json={"message": "  "},
+    assert client.post(f"/classrooms/{CLS}/analyst/messages", json={"text": "  "},
                        headers=world["teacher"]).status_code == 422
     assert calls["calls"] == []
 
 
 def test_agentic_errors_reach_the_teacher(world, calls):
     calls["fail"] = AgenticError(429, "the AI service is busy right now; try again in a minute")
-    r = client.post(f"/classrooms/{CLS}/analyst/messages", json={"message": "hi"}, headers=world["teacher"])
+    r = client.post(f"/classrooms/{CLS}/analyst/messages", json={"text": "hi"}, headers=world["teacher"])
     assert r.status_code == 429 and "busy" in r.json()["detail"]
     calls["fail"] = AgenticError(409, "that confirmation was already answered")
     r = client.post(f"/classrooms/{CLS}/analyst/confirmations/c1", json={"decision": "approve"},
@@ -135,10 +136,16 @@ def test_agentic_errors_reach_the_teacher(world, calls):
 
 
 def test_confirmation(world, calls):
+    edited = {"overviews": [{"student": "s1", "mode": "update", "text": "Revised overview."}]}
     r = client.post(f"/classrooms/{CLS}/analyst/confirmations/c1",
-                    json={"decision": "edit", "text": "Revised overview."}, headers=world["teacher"])
-    assert r.status_code == 200 and r.json() == {"status": "approved"}
-    assert calls["calls"][-1] == ("confirm", (CLS, "demo-teacher", "c1", {"decision": "edit", "text": "Revised overview."}))
+                    json={"decision": "edit", "args": edited, "teacher_id": "someone-else"}, headers=world["teacher"])
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("text/event-stream") and r.content == b"".join(SSE)
+    assert calls["calls"][-1] == ("confirm", (CLS, "demo-teacher", "c1", "edit", edited, None))
+    r = client.post(f"/classrooms/{CLS}/analyst/confirmations/c2", json={"decision": "reject", "message": "Too harsh."},
+                    headers=world["teacher"])
+    assert r.status_code == 200
+    assert calls["calls"][-1] == ("confirm", (CLS, "demo-teacher", "c2", "reject", None, "Too harsh."))
     assert client.post(f"/classrooms/{CLS}/analyst/confirmations/c1", json={"decision": "edit"},
                        headers=world["teacher"]).status_code == 422
     assert client.post(f"/classrooms/{CLS}/analyst/confirmations/c1", json={"decision": "maybe"},
@@ -225,33 +232,81 @@ def transport(monkeypatch):
     return state
 
 
-def test_client_sends_token_and_teacher_header(transport):
-    transport["handler"] = lambda req: httpx.Response(200, content=b"".join(SSE),
-                                                      headers={"content-type": "text/event-stream"})
-    out = b"".join(agentic_client.analyst_stream("c1", "t1", {"message": "hi"}))
-    assert out == b"".join(SSE)
-    req = transport["requests"][0]
-    assert req.url.path == "/classrooms/c1/analyst/messages"
-    assert req.headers["X-Teacher-Id"] == "t1"
+def _sse_ok(req):
+    return httpx.Response(200, content=b"".join(SSE), headers={"content-type": "text/event-stream"})
+
+
+def _only_request(transport) -> httpx.Request:
+    [req] = transport["requests"]
     assert req.headers["Authorization"] == f"Bearer {settings.agentic_api_token}"
-    assert json.loads(req.content) == {"message": "hi"}
+    assert "X-Teacher-Id" not in req.headers  # the service doesn't read headers for this
+    return req
+
+
+# The request shapes of contracts/agentic-api.yaml (MessageIn, ConfirmIn, ReportIn and the thread's
+# query in AgenticAI/src/agentic/service/analyst_routes.py). The real service answers 422 to anything else.
+
+
+def test_message_request_matches_contract(transport):
+    transport["handler"] = _sse_ok
+    assert b"".join(agentic_client.analyst_stream("c1", "t1", "How is Jordan doing?")) == b"".join(SSE)
+    req = _only_request(transport)
+    assert (req.method, req.url.path) == ("POST", "/classrooms/c1/analyst/messages")
+    assert json.loads(req.content) == {"teacher_id": "t1", "text": "How is Jordan doing?"}
+
+
+@pytest.mark.parametrize("decision, args, message, expected", [
+    ("approve", None, None, {"teacher_id": "t1", "decision": "approve"}),
+    ("edit", {"text": "New"}, None, {"teacher_id": "t1", "decision": "edit", "args": {"text": "New"}}),
+    ("reject", None, "Too harsh", {"teacher_id": "t1", "decision": "reject", "message": "Too harsh"}),
+])
+def test_confirmation_request_matches_contract(transport, decision, args, message, expected):
+    transport["handler"] = _sse_ok
+    assert b"".join(agentic_client.analyst_confirm("c1", "t1", "k9", decision, args, message)) == b"".join(SSE)
+    req = _only_request(transport)
+    assert (req.method, req.url.path) == ("POST", "/classrooms/c1/analyst/confirmations/k9")
+    assert json.loads(req.content) == expected
+
+
+def test_thread_request_matches_contract(transport):
+    transport["handler"] = lambda req: httpx.Response(200, json={"messages": [], "report": None,
+                                                                 "pending_confirmation": None})
+    assert agentic_client.analyst_thread("c1", "t1")["pending_confirmation"] is None
+    req = _only_request(transport)
+    assert (req.method, req.url.path, dict(req.url.params)) == ("GET", "/classrooms/c1/analyst/thread",
+                                                                {"teacher_id": "t1"})
+
+
+def test_report_request_matches_contract(transport):
+    transport["handler"] = lambda req: httpx.Response(201, json={"report_id": "r1"})
+    assert agentic_client.analyst_start_report("c1", "t1", "a1") == {"report_id": "r1"}
+    req = _only_request(transport)
+    assert (req.method, req.url.path) == ("POST", "/classrooms/c1/analyst/reports")
+    assert json.loads(req.content) == {"teacher_id": "t1", "assignment_id": "a1"}
+
+
+def _err(code, message):
+    return {"error": {"code": code, "message": message}}
 
 
 @pytest.mark.parametrize("code, body, expect_status, expect_text", [
-    (401, {}, 502, "token"),
+    (401, _err("unauthorized", "missing or invalid bearer token"), 502, "token"),
     (429, {}, 429, "busy"),
-    (409, {"detail": "already answered"}, 409, "already answered"),
-    (404, {"detail": [{"loc": ["x"]}]}, 404, "doesn't know"),
+    (409, _err("busy", "the analyst is still answering in this conversation"), 409, "still answering"),
+    (403, _err("forbidden", "not this class's teacher"), 403, "not this class's teacher"),
+    (422, _err("validation_failed", "invalid request"), 422, "invalid request"),
+    (404, {"detail": "not the service's format"}, 404, "doesn't know"),
     (500, {}, 502, "500"),
 ])
 def test_client_maps_errors_before_streaming(transport, code, body, expect_status, expect_text):
     transport["handler"] = lambda req: httpx.Response(code, json=body)
-    with pytest.raises(AgenticError) as err:
-        agentic_client.analyst_stream("c1", "t1", {"message": "hi"})
-    assert err.value.status == expect_status and expect_text in err.value.message
-    with pytest.raises(AgenticError) as err:
-        agentic_client.analyst_thread("c1", "t1")
-    assert err.value.status == expect_status
+    for call in (lambda: agentic_client.analyst_stream("c1", "t1", "hi"),
+                 lambda: agentic_client.analyst_confirm("c1", "t1", "k9", "approve"),
+                 lambda: agentic_client.analyst_thread("c1", "t1"),
+                 lambda: agentic_client.analyst_start_report("c1", "t1", "a1")):
+        with pytest.raises(AgenticError) as err:
+            call()
+        assert err.value.status == expect_status and expect_text in err.value.message
 
 
 def test_client_unreachable(transport):
@@ -259,8 +314,21 @@ def test_client_unreachable(transport):
         raise httpx.ConnectError("refused")
     transport["handler"] = down
     with pytest.raises(AgenticError) as err:
-        agentic_client.analyst_stream("c1", "t1", {"message": "hi"})
+        agentic_client.analyst_stream("c1", "t1", "hi")
     assert err.value.status == 503
     with pytest.raises(AgenticError) as err:
         agentic_client.analyst_start_report("c1", "t1", "a1")
     assert err.value.status == 503
+
+
+def test_stream_dropped_mid_reply_ends_cleanly(transport):
+    class Dropping(httpx.SyncByteStream):
+        def __iter__(self):
+            yield SSE[0]
+            raise httpx.ReadError("connection reset")
+
+    transport["handler"] = lambda req: httpx.Response(200, stream=Dropping(),
+                                                      headers={"content-type": "text/event-stream"})
+    out = b"".join(agentic_client.analyst_stream("c1", "t1", "hi"))
+    assert out == SSE[0] + agentic_client.STREAM_DROPPED
+    assert out.endswith(b"event: done\ndata: {}\n\n")
