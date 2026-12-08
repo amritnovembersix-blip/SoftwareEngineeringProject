@@ -53,19 +53,30 @@ function CommentList({ comments }) {
 }
 
 /** A text box with Save. allowForStudent adds the "For the student" checkbox (teachers only). */
-function CommentBox({ label, maxLength, allowForStudent = false, onSave }) {
+/**
+ * A button ("Add comment" / "Reply") that opens a text box with Save and Cancel.
+ * allowForStudent adds the "For the student" checkbox (teachers only).
+ */
+function CommentBox({ label, buttonLabel, maxLength, allowForStudent = false, onSave }) {
+  const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [forStudent, setForStudent] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
+
+  const close = () => {
+    setOpen(false);
+    setText("");
+    setForStudent(false);
+    setError(null);
+  };
 
   const save = async () => {
     setSaving(true);
     setError(null);
     try {
       await onSave(text.trim(), forStudent);
-      setText("");
-      setForStudent(false);
+      close();
     } catch (e) {
       setError(e.message || "Couldn't save the comment.");
     } finally {
@@ -73,11 +84,26 @@ function CommentBox({ label, maxLength, allowForStudent = false, onSave }) {
     }
   };
 
+  if (!open) {
+    return (
+      <button type="button" className="btn btn-sm" onClick={() => setOpen(true)}>
+        {buttonLabel}
+      </button>
+    );
+  }
+
   return (
     <div className="answer-form">
       <label className="field">
         <span className="small">{label}</span>
-        <textarea rows={2} maxLength={maxLength} value={text} aria-label={label} onChange={(e) => setText(e.target.value)} />
+        <textarea
+          rows={2}
+          maxLength={maxLength}
+          value={text}
+          aria-label={label}
+          autoFocus
+          onChange={(e) => setText(e.target.value)}
+        />
       </label>
       {allowForStudent && (
         <label className="small row">
@@ -86,9 +112,14 @@ function CommentBox({ label, maxLength, allowForStudent = false, onSave }) {
         </label>
       )}
       {error && <p className="error small">{error}</p>}
-      <button type="button" className="btn btn-sm btn-primary" disabled={saving || !text.trim()} onClick={save}>
-        {saving ? "Saving…" : "Save"}
-      </button>
+      <div className="row">
+        <button type="button" className="btn btn-sm btn-primary" disabled={saving || !text.trim()} onClick={save}>
+          {saving ? "Saving…" : "Save"}
+        </button>
+        <button type="button" className="btn btn-sm" onClick={close} disabled={saving}>
+          Cancel
+        </button>
+      </div>
     </div>
   );
 }
@@ -198,6 +229,7 @@ function OverviewCard({ overview: o, canComment, onSaved }) {
       {canComment && (
         <CommentBox
           label="Comment on this overview"
+          buttonLabel="Add comment"
           maxLength={2000}
           allowForStudent
           onSave={async (text, forStudent) => onSaved(await api.commentOnOverview(latest.overview_id, text, forStudent))}
@@ -244,6 +276,7 @@ function AssignmentCard({ item: a, canComment, onSaved }) {
       {canComment && teacher && (
         <CommentBox
           label="Comment on this summary"
+          buttonLabel="Add comment"
           maxLength={2000}
           allowForStudent
           onSave={async (text, forStudent) => onSaved(await api.commentOnSummary(teacher.summary_id, text, forStudent))}
@@ -316,7 +349,7 @@ function StudentSummaries({ studentId }) {
                   {thanks[s.summary_id]}
                 </p>
               )}
-              <CommentBox label="Reply to your teacher" maxLength={1000} onSave={(text) => reply(s.summary_id, text)} />
+              <CommentBox label="Reply to your teacher" buttonLabel="Reply" maxLength={1000} onSave={(text) => reply(s.summary_id, text)} />
             </section>
           ))
         ))}

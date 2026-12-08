@@ -127,6 +127,7 @@ describe("AI summary tab, teacher view", () => {
     });
     teacherView();
     const card = await screen.findByRole("region", { name: "Summary for Persuasive letter" });
+    await userEvent.click(within(card).getByRole("button", { name: "Add comment" }));
     await userEvent.type(within(card).getByLabelText("Comment on this summary"), "  Nice work.  ");
     await userEvent.click(within(card).getByRole("button", { name: "Save" }));
     expect(api.commentOnSummary).toHaveBeenCalledWith("ts1", "Nice work.", false);
@@ -140,6 +141,7 @@ describe("AI summary tab, teacher view", () => {
     });
     teacherView();
     const card = await screen.findByRole("region", { name: "Overview for English 9" });
+    await userEvent.click(within(card).getByRole("button", { name: "Add comment" }));
     await userEvent.type(within(card).getByLabelText("Comment on this overview"), "Focus on evidence.");
     await userEvent.click(within(card).getByRole("checkbox"));
     await userEvent.click(within(card).getByRole("button", { name: "Save" }));
@@ -150,6 +152,7 @@ describe("AI summary tab, teacher view", () => {
     api.commentOnSummary.mockRejectedValue(new Error("only the class's teacher can comment on its summaries"));
     teacherView();
     const card = await screen.findByRole("region", { name: "Summary for Persuasive letter" });
+    await userEvent.click(within(card).getByRole("button", { name: "Add comment" }));
     await userEvent.type(within(card).getByLabelText("Comment on this summary"), "Hi");
     await userEvent.click(within(card).getByRole("button", { name: "Save" }));
     expect(await within(card).findByText(/only the class's teacher/)).toBeInTheDocument();
@@ -159,6 +162,9 @@ describe("AI summary tab, teacher view", () => {
     teacherView(false);
     await screen.findByText("Strong claim, weak evidence.");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add comment" })).not.toBeInTheDocument();
+    expect(screen.getAllByText("Teacher version").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Your comments shape/)).not.toBeInTheDocument();
   });
 
   it("shows empty states when nothing has been written yet", async () => {
@@ -197,7 +203,9 @@ describe("AI summary tab, student view", () => {
       comment_id: "r1", created_at: "2027-02-12T00:00:00Z", message: "Thank you, your teacher will see this.",
     });
     render(<AiSummaryTab studentId="s1" classroomId="c1" studentMode />);
-    await userEvent.type(await screen.findByLabelText("Reply to your teacher"), "I'll add a source.");
+    
+    await userEvent.click(await screen.findByRole("button", { name: "Reply" }));
+    await userEvent.type(screen.getByLabelText("Reply to your teacher"), "I'll add a source.");
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(api.replyToSummary).toHaveBeenCalledWith("ss1", "I'll add a source.");
     expect(await screen.findByText("Thank you, your teacher will see this.")).toBeInTheDocument();
