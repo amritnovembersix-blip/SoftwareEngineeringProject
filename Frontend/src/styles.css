@@ -2278,3 +2278,30 @@ tr.row-flash {
   color: var(--muted);
   font-weight: 400;
 }
+/* AI summary tab */
+.notice.warn-note {
+  border-color: var(--warn);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.comment-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.comment {
+  border-left: 3px solid var(--line);
+  padding: 4px 0 4px 12px;
+}
+
+.comment p {
+  margin: 0 0 4px;
+}
+
+.comment .tag {
+  margin-left: 6px;
+}
