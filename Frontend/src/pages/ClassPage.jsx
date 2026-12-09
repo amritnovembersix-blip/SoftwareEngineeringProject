@@ -9,6 +9,7 @@ import SkillPage from "./class/SkillPage.jsx";
 import TermTab from "./class/TermTab.jsx";
 import PeerPairsTab from "./class/PeerPairsTab.jsx";
 import ByAssignmentTab from "./class/ByAssignmentTab.jsx";
+import MeetingsTab from "./class/MeetingsTab.jsx";
 import AnalystTab from "./class/AnalystTab.jsx";
 import ReportsTab from "./class/ReportsTab.jsx";
 

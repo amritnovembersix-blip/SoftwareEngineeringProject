@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, formatDate } from "../../api.js";
+import { api, formatDate, shortId } from "../../api.js";
 import { EmptyState, PageGuide, Status } from "../../components/ui.jsx";
 import { Steps } from "./AnalystTab.jsx";
 
@@ -64,7 +64,7 @@ export default function ReportsTab({ ctx }) {
                           {r.assignment_title}
                         </button>
                       </td>
-                      <td>
+                      <td className="nowrap">
                         <span className={`tag ${STATUS_CLASS[r.status] || ""}`}>{r.status_label}</span>
                       </td>
                       <td className="small nowrap">{formatDate(r.opened_at)}</td>
@@ -122,7 +122,8 @@ function ReportDetail({ classroomId, reportId }) {
               <ul className="report-students">
                 {students.map((s) => (
                   <li key={s.student_id}>
-                    <span className="mono">{s.student_id}</span>
+                    <span className="mono" title={s.student_id}>{shortId(s.student_id)}</span>
+                    
                     <span className={`tag ${s.status === "discussed" ? "tag-ok" : s.status === "pending" ? "tag-warn" : ""}`}>
                       {STUDENT_STATUS[s.status] || s.status}
                     </span>
@@ -140,7 +141,7 @@ function ReportDetail({ classroomId, reportId }) {
                 {report.questions.map((q) => (
                   <li key={q.question_id} className="comment">
                     <p className="small muted">
-                      {q.student_id ? `About ${q.student_id} · ` : ""}
+                      {q.student_id ? `About ${shortId(q.student_id)} · ` : ""}
                       {QUESTION_STATUS[q.status] || q.status}
                     </p>
                     <p>{q.question}</p>
