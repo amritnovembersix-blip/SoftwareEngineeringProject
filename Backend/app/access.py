@@ -54,6 +54,16 @@ def require_classroom(user: CurrentUser, classroom_id: str) -> None:
         raise _forbidden("classroom")
 
 
+def require_class_teacher(user: CurrentUser, classroom_id: str, action: str) -> None:
+    """404/403 as require_classroom, then 403 unless the user is this class's own teacher.
+
+    For actions only the teacher may take (comment on an AI summary, talk to the class analyst):
+    an admin (principal) can look at a class, but not act for its teacher."""
+    require_classroom(user, classroom_id)
+    if user.is_admin or not user.teacher_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, f"only the class's teacher can {action}")
+
+
 def require_student(user: CurrentUser, student_id: str) -> None:
     """404 if the student doesn't exist, 403 if they were never enrolled in this teacher's classes.
 

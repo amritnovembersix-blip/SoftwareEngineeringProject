@@ -1,22 +1,36 @@
-"""AI summaries for teachers (spec 2026-12-03, "For the team", backend items 2 and 6).
+"""AI summaries and comments (spec 2026-12-03, "For the team", backend items 2 to 6).
 
-The agentic service writes the summaries; the backend reads them.
+The agentic service writes the summaries; the backend only reads them and saves comments.
 
 - **Teachers** read the AI summary of each reviewed assignment and the AI overview of each student,
-  with every comment on them.
+  with every comment on them, and comment on both. A comment can be marked "for the student": an
+  instruction that shapes the student's own summary.
+- **Students** read only their own **released** student summaries (`released_at` set) and reply
+  with a comment. The reply is saved and answered with a fixed thank-you. The AI is never called.
 
 Tables (`assignment_summary`, `student_overview`, `summary_comment`) come from the agentic side's
 migration. Summaries and overviews are append-only: the newest row is shown, older rows are history.
 """
+import uuid
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field, field_validator
 
 from app import db
-from app.access import own_classrooms, require_student
+from app.access import own_classrooms, require_class_teacher, require_student
 from app.auth import CurrentUser, current_user
 
 router = APIRouter(tags=["summaries"])
 
+STUDENT_THANKS = "Thank you, your teacher will see this."
 SOURCE_LABELS = {"auto": "Auto", "teacher_reviewed": "Reviewed by you", "not_reviewed": "Not reviewed"}
+
+
+def _uuid_or_404(value: str, what: str) -> None:
+    try:
+        uuid.UUID(value)
+    except ValueError:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"{what} not found") from None
 
 
 def _teachers_only(user: CurrentUser) -> None:
@@ -162,3 +176,141 @@ def student_overview(
         }
         for cid, c in classes.items()
     ]}
+
+
+# ---------------------------------------------------------------- teacher writes
+
+
+class TeacherComment(BaseModel):
+    text: str = Field(..., max_length=2000)
+    for_student: bool = Field(False, description="An instruction that shapes the student's summary")
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("write a comment")
+        return v.strip()
+
+
+def _save_comment(target_type: str, target_id: str, role: str, author_id: str, text: str,
+                  for_student: bool) -> dict:
+    row = db.execute("""
+        INSERT INTO summary_comment (target_type, target_id, author_role, author_id, body, for_student, via)
+        VALUES (%s, %s, %s, %s, %s, %s, 'ui')
+        RETURNING id, target_type, target_id, author_role, author_id, body, for_student, via, created_at
+    """, (target_type, target_id, role, author_id, text, for_student))[0]
+    return _comment(row)
+
+
+@router.post("/assignment-summaries/{summary_id}/comments", status_code=201)
+def comment_on_assignment_summary(summary_id: str, body: TeacherComment,
+                                  user: CurrentUser = Depends(current_user)) -> dict:
+    """The class's teacher comments on the teacher summary of an assignment. 404 unknown, 403 not
+    your class (or not a teacher), 422 if it is the student version (students reply to that one)."""
+    _uuid_or_404(summary_id, "summary")
+    found = db.query("""
+        SELECT x.audience, a.classroom_id FROM assignment_summary x
+        JOIN submission s ON s.id = x.submission_id JOIN assignment a ON a.id = s.assignment_id
+        WHERE x.id = %s
+    """, (summary_id,))
+    if not found:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "summary not found")
+    require_class_teacher(user, found[0]["classroom_id"], "comment on its summaries")
+    if found[0]["audience"] != "teacher":
+        raise HTTPException(422, "comment on the teacher summary; mark it 'for the student' to shape theirs")
+    return _save_comment("assignment_summary", summary_id, "teacher", user.teacher_id, body.text,
+                         body.for_student)
+
+
+@router.post("/student-overviews/{overview_id}/comments", status_code=201)
+def comment_on_student_overview(overview_id: str, body: TeacherComment,
+                                user: CurrentUser = Depends(current_user)) -> dict:
+    """The class's teacher comments on a student overview. Teacher comments weigh heavily in the
+    next overview. 404 unknown, 403 not your class (or not a teacher)."""
+    _uuid_or_404(overview_id, "overview")
+    found = db.query("SELECT classroom_id FROM student_overview WHERE id = %s", (overview_id,))
+    if not found:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "overview not found")
+    require_class_teacher(user, found[0]["classroom_id"], "comment on its overviews")
+    return _save_comment("student_overview", overview_id, "teacher", user.teacher_id, body.text,
+                         body.for_student)
+
+
+# ---------------------------------------------------------------- student portal
+
+
+@router.get("/students/{student_id}/student-summaries")
+def released_student_summaries(student_id: str, user: CurrentUser = Depends(current_user)) -> dict:
+    """What the student sees: their released assignment summaries, newest first, each with the
+    student's own replies. Unreleased summaries and teacher comments are never included, so a teacher
+    calling this sees exactly what the student sees. A student asking for another student gets 403."""
+    require_student(user, student_id)
+    scope, params = own_classrooms(user, "a.classroom_id")
+    rows = db.query(f"""
+        SELECT DISTINCT ON (x.submission_id)
+               x.id, x.body, x.released_at, a.id AS assignment_id, a.title AS assignment_title,
+               a.submission_type, a.classroom_id, c.name AS classroom_name
+        FROM assignment_summary x
+        JOIN submission s ON s.id = x.submission_id
+        JOIN assignment a ON a.id = s.assignment_id
+        JOIN classroom c  ON c.id = a.classroom_id
+        WHERE s.student_id = %s AND x.audience = 'student' AND x.released_at IS NOT NULL
+          AND s.superseded_at IS NULL AND {scope}
+        ORDER BY x.submission_id, x.created_at DESC, x.id DESC
+    """, (student_id, *params))
+    rows.sort(key=lambda r: r["released_at"], reverse=True)
+    replies = db.query("""
+        SELECT id, target_type, target_id, author_role, author_id, body, for_student, via, created_at
+        FROM summary_comment
+        WHERE target_type = 'assignment_summary' AND target_id = ANY(%s::uuid[])
+          AND author_role = 'student' AND author_id = %s
+        ORDER BY created_at, id
+    """, ([str(r["id"]) for r in rows], student_id)) if rows else []
+    by_target: dict = {}
+    for c in replies:
+        by_target.setdefault(str(c["target_id"]), []).append(
+            {"comment_id": str(c["id"]), "body": c["body"], "created_at": c["created_at"]})
+    return {"student_id": student_id, "summaries": [
+        {
+            "summary_id": str(r["id"]), "assignment_id": r["assignment_id"],
+            "assignment_title": r["assignment_title"], "submission_type": r["submission_type"],
+            "classroom_id": r["classroom_id"], "classroom_name": r["classroom_name"],
+            "body": r["body"], "released_at": r["released_at"], "ai_written": True,
+            "my_comments": by_target.get(str(r["id"]), []),
+        }
+        for r in rows
+    ]}
+
+
+class StudentComment(BaseModel):
+    text: str = Field(..., max_length=1000)
+
+    @field_validator("text")
+    @classmethod
+    def _not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("write a comment")
+        return v.strip()
+
+
+@router.post("/student-summaries/{summary_id}/comments", status_code=201)
+def student_reply(summary_id: str, body: StudentComment, user: CurrentUser = Depends(current_user)) -> dict:
+    """A student replies to their own released summary. The reply is saved for the teacher and the
+    answer is always the same thank-you: the AI is never called and never chats with the student.
+    404 unknown; 403 for anyone but that student, or a summary not released yet."""
+    _uuid_or_404(summary_id, "summary")
+    found = db.query("""
+        SELECT x.audience, x.released_at, s.student_id FROM assignment_summary x
+        JOIN submission s ON s.id = x.submission_id WHERE x.id = %s
+    """, (summary_id,))
+    if not found:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "summary not found")
+    row = found[0]
+    if not user.is_student:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "only the student can reply to their summary")
+    if (row["student_id"] != user.student_id or row["audience"] != "student"
+            or row["released_at"] is None):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "this summary is not yours to reply to")
+    saved = _save_comment("assignment_summary", summary_id, "student", user.student_id, body.text, False)
+    return {"comment_id": saved["comment_id"], "created_at": saved["created_at"], "message": STUDENT_THANKS}

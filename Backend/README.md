@@ -42,6 +42,17 @@ sees only their own classes and students; an admin sees everything (see *Who can
 | GET | `/comparison?classrooms=a,b` | Two classes side by side | Class views |
 | GET | `/students/{id}/assignment-summaries` | AI summary of each reviewed assignment (teacher and student versions) with every comment; teachers and admins | AI summaries and the class analyst |
 | GET | `/students/{id}/overview` | AI overview of a student per class: latest, history, comments; teachers and admins | AI summaries and the class analyst |
+| POST | `/assignment-summaries/{id}/comments` | The class's teacher comments on an assignment summary (`for_student` to shape the student's version) | AI summaries and the class analyst |
+| POST | `/student-overviews/{id}/comments` | The class's teacher comments on a student overview | AI summaries and the class analyst |
+| GET | `/students/{id}/student-summaries` | What the student sees: their released summaries and their own replies | AI summaries and the class analyst |
+| POST | `/student-summaries/{id}/comments` | A student replies to their own released summary; fixed thank-you, no AI | AI summaries and the class analyst |
+| POST | `/classrooms/{id}/analyst/messages` | Chat with the class analyst; the reply streams back as SSE (class teacher only) | AI summaries and the class analyst |
+| POST | `/classrooms/{id}/analyst/confirmations/{confirmation_id}` | Approve, edit or reject a write the analyst asked for (class teacher only) | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/analyst/thread` | The conversation so far and the open report's status (class teacher only) | AI summaries and the class analyst |
+| POST | `/classrooms/{id}/analyst/reports` | Start a class report for an assignment (class teacher only) | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/analyst/report` | The open report: steps, students, questions (`report: null` when none) | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/reports` | Every class report, newest first, with counts | AI summaries and the class analyst |
+| GET | `/classrooms/{id}/reports/{report_id}` | One report in full | AI summaries and the class analyst |
 
 `tests/test_readme.py` fails if an endpoint is added without a row here.
 
@@ -230,18 +241,39 @@ A decision survives later analyses: approving a pair and re-running `fill-demo` 
 ## AI summaries and the class analyst
 
 From the spec `2026-12-03-ai-summaries-and-class-analyst-design.md` ("For the team"). The agentic
-service writes the summaries and overviews; the backend reads the tables (`assignment_summary`,
-`student_overview`, `summary_comment`) (comments are read; writing them comes next).
-Code: `app/routers/summaries.py`.
+service writes the summaries, overviews and reports and runs the analyst; the backend reads the
+tables (`assignment_summary`, `student_overview`, `summary_comment`, `class_report`,
+`report_student`, `analyst_question`), saves comments typed in the UI, and proxies the chat.
+Code: `app/routers/summaries.py`, `app/routers/analyst.py`, `app/agentic_client.py`.
 
 | Endpoint | Details |
 |---|---|
 | `GET /students/{id}/assignment-summaries` | `{student_id, assignments}`, newest assignment first. Each: `assignment_id`, `assignment_title`, `submission_type`, `classroom_id`, `teacher_summary` and `student_summary` (the newest of each: `summary_id`, `body`, `citations`, `injection_suspected`, `released_at`, `ai_written: true`, …), `student_summary_released`, `teacher_versions`, `comments` (on every version, teacher and student). Optional `?classroom_id=`, `?assignment_id=`. **403** for students. Show a warning when `injection_suspected` is true |
 | `GET /students/{id}/overview` | `{student_id, overviews}`: one per class with `latest`, `history` (older versions, newest first) and `comments`. Each version has `source` and `source_label` (Auto, Reviewed by you, Not reviewed), `mode`, `based_on_id`, `report_id`. Optional `?classroom_id=`. **403** for students |
+| `POST /assignment-summaries/{id}/comments` | Body `{"text": "≤ 2000 chars", "for_student": false}`. `for_student: true` = an instruction that shapes the student's summary. **201** with the comment. Only the class's teacher (**403** otherwise, admins too); **422** on the student version or blank text; **404** unknown |
+| `POST /student-overviews/{id}/comments` | Same body and rules, on a student overview |
+| `GET /students/{id}/student-summaries` | `{student_id, summaries}`: only **released** student summaries (`released_at` set), each with `my_comments` (the student's own replies). No teacher comments, no `injection_suspected`. A student asking for another student: **403**. A teacher gets exactly what the student sees |
+| `POST /student-summaries/{id}/comments` | Student only. Body `{"text": "≤ 1000 chars"}`. **201** `{comment_id, created_at, message: "Thank you, your teacher will see this."}`. Never calls the AI. **403** for anyone but that student, or a summary not yet released |
+| `POST /classrooms/{id}/analyst/messages` | Body `{"text": "≤ 8000 chars"}`. Returns `text/event-stream`, passed through from the agentic service unbuffered. Events: `text` (`{"delta"}`), `tool` (`{"name"}`), `confirm` (`{"id", "tool", "args", "count"}`), `step` (`{"steps"}`), `error` (`{"type"}`), then `done`. If the agentic service drops mid-reply, the stream ends with `error` and `done`. **409** while the analyst is still answering |
+| `POST /classrooms/{id}/analyst/confirmations/{confirmation_id}` | Body `{"decision": "approve" \| "edit" \| "reject", "args": {…}, "message": "…"}`. `args` (the confirm event's `args`, changed by the teacher) is required for `edit`; `message` (why, ≤ 2000 chars) is optional for `reject`. The analyst then carries on, so this also returns `text/event-stream`, like a message. **409** if that confirmation is not waiting |
+| `GET /classrooms/{id}/analyst/thread` | `{messages: [{role: "teacher" \| "analyst", text}], report: {id, assignment_id, steps} \| null, pending_confirmation: {id, tool, args, count} \| null}`, passed through |
+| `POST /classrooms/{id}/analyst/reports` | Body `{"assignment_id": "…"}`. **201** `{report_id}`; **422** if the assignment isn't in the class; **409** if a report is already open for it |
+| `GET /classrooms/{id}/analyst/report` | `{classroom_id, report}`: the open report (`steps` snapshot with each step's status, `students` with `list` and `status`, `questions`), or `null`. For the progress strip |
+| `GET /classrooms/{id}/reports` | `{classroom_id, reports}`: every report, newest first, with `status_label` (In progress, Done, Closed unfinished), `student_count`, `students_pending`, `question_count` |
+| `GET /classrooms/{id}/reports/{report_id}` | One report with `students` and `questions`. **404** if it isn't this class's |
 
-The tables come from the agentic side's migration. Until it lands, the tests create them from
-`tests/fixtures/summaries_schema.sql` (the spec's column lists; `IF NOT EXISTS`, so it changes
-nothing once the real migration has run).
+Access (NFR6): the four chat endpoints are for the class's **own teacher** only: **403** for admins,
+students and other teachers. The backend adds the service token and the teacher id from the login
+token, never from the browser's request, in the shape `contracts/agentic-api.yaml` gives: `teacher_id`
+in the JSON body (messages, confirmations, reports) or the query string (thread). Agentic errors
+(`{"error": {"message"}}`) reach the browser as `{"detail": message}` with the same status (401 from
+the service becomes 502, other 5xx become 502). Report reads follow the normal class rules (teacher
+of the class, or an admin).
+
+The tables come from the agentic migration `V12__summaries_and_analyst.sql`. Until it is synced to
+team `main`, the tests create them from `tests/fixtures/summaries_schema.sql`, a copy of V12 with
+`IF NOT EXISTS` guards: the tests pass with or without V12, and the fixture can be deleted once V12
+is on `main`.
 
 ## When something is down
 
@@ -249,7 +281,7 @@ nothing once the real migration has run).
 |---|---|
 | Database down or unreachable | `503 {"detail": "the database is not reachable"}` with `Retry-After: 5`, within `DB_CONNECT_TIMEOUT` seconds |
 | A query runs longer than `DB_STATEMENT_TIMEOUT_MS` | `503 {"detail": "the database took too long to answer"}` |
-| Agentic service down | `503` on "Review class" only; every other page still works |
+| Agentic service down | `503` on "Review class" and the analyst chat only; every other page still works |
 
 If "Review class" doesn't work:
 
