@@ -2,5 +2,5 @@ AgenticLab/ is synced from the agentic lab repo; edit it there, not here.
 
 Lab repo:   GrouchoLarks/csci-5030-project
 Lab folder: agentic_lab/  (paths in its docs say agentic_lab/; here it is AgenticLab/)
-Commit:     16a2a9e (feature/ai-summaries-analyst)
-Exported:   2026-12-07 21:40 UTC
+Commit:     1e445dc (fix/analyst-checkpoint-test)
+Exported:   2026-12-09 17:40 UTC

@@ -548,13 +548,16 @@ def test_reset_removes_summaries_and_comments(seeded3):
 
 def test_reset_forgets_the_analyst_conversation_of_that_class_only(seeded3):
     # The analyst's saved conversation names the reports reset deletes; kept, it talks about reports that are gone.
-    import pytest
-
     from agentic.results.reset import reset_reviews
 
     conn = seeded3
     if conn.execute("SELECT to_regclass('checkpoints')").fetchone()[0] is None:
-        pytest.skip("no analyst checkpoint tables in this database")
+        # A fresh database (CI) has no checkpoint tables until the analyst first runs: make them the way the
+        # service does, on their own connection (the rows below stay in this test's rolled-back transaction).
+        from agentic import wiring
+        from agentic.config import Settings
+
+        wiring.build_analyst_checkpointer(Settings.load()).conn.close()
     cid = conn.execute("SELECT id FROM classroom WHERE lms_course_id = 'classroom_1.01'").fetchone()[0]
     threads = (f"t:{cid}", f"t:{cid}:report:r1", "t:some_other_class", "t:some_other_class:report:r2")
     for thread in threads:
