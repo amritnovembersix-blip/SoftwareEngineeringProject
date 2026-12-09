@@ -4,5 +4,5 @@
 overview_last_n_summaries = 6
 
 # The teacher's student overview, and the student/parent assignment summary.
-overview_prompt = "overview_student.v1"
+overview_prompt = "overview_student.v2"
 student_prompt = "summary_student.v1"

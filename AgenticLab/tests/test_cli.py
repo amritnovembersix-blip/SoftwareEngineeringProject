@@ -303,3 +303,19 @@ def test_rebuild_key_runs_both_arms_and_prints_counts(monkeypatch, capsys):
     assert calls == ["2.00-control", "2.00-intervention"]
     out = capsys.readouterr().out
     assert "2.00-control: 7 expected rows" in out and "2.00-intervention: 7 expected rows" in out
+
+
+def test_backfill_summaries_dry_run_prints_counts(monkeypatch, capsys):
+    import agentic_lab.backfill_summaries as bf
+
+    seen = {}
+
+    def fake(s, through_week, workers, dry_run):
+        seen.update(through_week=through_week, workers=workers, dry_run=dry_run)
+        return bf.BackfillCounts(pending=7, written=0, empty=0, failed=0, overviews=0, released=0)
+
+    monkeypatch.setattr(bf, "backfill", fake)
+    assert main(["backfill-summaries", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert seen == {"through_week": 11, "workers": 4, "dry_run": True}
+    assert "model:" in out and "pending 7" in out

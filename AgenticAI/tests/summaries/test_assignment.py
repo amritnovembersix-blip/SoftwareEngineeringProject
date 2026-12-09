@@ -39,3 +39,12 @@ def test_mc_summary_has_no_submission_block():
     summarize_assignment(chat, TEMPLATE, "multiple_choice", [_finding()], [], None)
     assert "<student_submission>" not in chat.calls[0][2]
     assert "multiple_choice" in chat.calls[0][2]
+
+
+def test_segments_listed_only_when_the_finding_has_them():
+    chat = _chat([])
+    no_segments = _finding("9.L.1.A").model_copy(update={"paragraphs": []})
+    summarize_assignment(chat, TEMPLATE, "essay", [_finding(), no_segments], [], "x")
+    lines = chat.calls[0][2].splitlines()
+    assert any(line.startswith("- 9.W.1.A.a") and "segments [1]" in line for line in lines)
+    assert any(line.startswith("- 9.L.1.A ") and "segments" not in line for line in lines)

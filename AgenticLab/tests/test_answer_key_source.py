@@ -41,5 +41,5 @@ def test_with_summary_sets_the_teacher_summary():
     chat = FakeChatModel({SummaryDraft: lambda _s, _u: SummaryDraft(claims=[Claim(text="x", citations=[code])])})
     out = aks.with_summary(r, chat, "Summarize. {notice}", "First paragraph.")
     assert out.assignment_summary.claims[0].citations == [code]
-    assert out.prompt_versions["summary"] == "summary_assignment.v1" and "summary" in out.models
+    assert out.prompt_versions["summary"] == "summary_assignment.v2" and "summary" in out.models
     assert "First paragraph." in chat.calls[-1][2]

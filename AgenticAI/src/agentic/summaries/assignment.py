@@ -7,7 +7,7 @@ from agentic.llm.base import ChatModel, Usage
 from agentic.models import Finding, Verdict
 from agentic.summaries.safety import UNTRUSTED_NOTICE, SummaryDraft, filter_claims, wrap_untrusted
 
-SUMMARY_PROMPT = "summary_assignment.v1"
+SUMMARY_PROMPT = "summary_assignment.v2"
 log = logging.getLogger(__name__)
 
 
@@ -15,8 +15,9 @@ def _review_block(submission_type: str, findings: list[Finding], verdicts: list[
     lines = [f"Assignment type: {submission_type}", f"Findings ({len(findings)}):"]
     for f in sorted(findings, key=lambda f: -(f.confidence or 0)):
         conf = f"confidence {f.confidence:.1f}" if f.confidence is not None else "confidence unknown"
-        lines.append(f"- {f.standard_code} (growth area, {f.support_level or 'n/a'} support, {conf}, "
-                     f"segments {f.paragraphs}): {f.summary}")
+        where = f", segments {f.paragraphs}" if f.paragraphs else ""  # none when the source has no real segments
+        lines.append(f"- {f.standard_code} (growth area, {f.support_level or 'n/a'} support, {conf}{where}): "
+                     f"{f.summary}")
     met = [v for v in verdicts if v.verdict == "meets"]
     if met:
         lines.append("Standards met:")
