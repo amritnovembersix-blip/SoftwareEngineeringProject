@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useParams } from "react-router-dom";
-import { api } from "../api.js";
+import { api, getUser } from "../api.js";
 import { DataSourceBanner, Status, TabNav, classPath } from "../components/ui.jsx";
 import StudentsPage from "./StudentsPage.jsx";
 import OverviewTab from "./class/OverviewTab.jsx";
@@ -10,6 +10,8 @@ import TermTab from "./class/TermTab.jsx";
 import PeerPairsTab from "./class/PeerPairsTab.jsx";
 import ByAssignmentTab from "./class/ByAssignmentTab.jsx";
 import MeetingsTab from "./class/MeetingsTab.jsx";
+import AnalystTab from "./class/AnalystTab.jsx";
+import ReportsTab from "./class/ReportsTab.jsx";
 
 /**
  * Every student's latest status on every skill in this class: one
@@ -110,6 +112,8 @@ export default function ClassPage() {
                 { to: `${base}/term`, label: "Progress over time" },
                 { to: `${base}/pairs`, label: "Peer tutoring" },
                 { to: `${base}/meetings`, label: "Meetings" },
+                ...(getUser()?.role === "teacher" ? [{ to: `${base}/review`, label: "Class review" }] : []),
+                { to: `${base}/reports`, label: "Reports" },
               ]}
             />
 
@@ -122,6 +126,8 @@ export default function ClassPage() {
               <Route path="term" element={<TermTab ctx={ctx} />} />
               <Route path="pairs" element={<PeerPairsTab ctx={ctx} />} />
               <Route path="meetings" element={<MeetingsTab ctx={ctx} />} />
+              <Route path="review" element={<AnalystTab ctx={ctx} />} />
+              <Route path="reports" element={<ReportsTab ctx={ctx} />} />
               <Route path="*" element={<Navigate to={base} replace />} />
             </Routes>
           </>

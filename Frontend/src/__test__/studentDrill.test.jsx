@@ -47,7 +47,8 @@ function renderAt(url) {
   api.classrooms.mockResolvedValue([{ id: "c1", name: "English 9, Period 1" }]);
   api.students.mockResolvedValue([]);
   api.studentMeetings.mockResolvedValue({ meetings: [] });
-  api.conceptHistory.mockResolvedValue({ points: [] });
+    api.conceptHistory.mockResolvedValue([]);
+
   return render(
     <MemoryRouter initialEntries={[url]}>
       <Routes>
@@ -85,7 +86,7 @@ describe("student drill-down", () => {
     const tabs = await screen.findByRole("navigation", { name: "Student views" });
     const names = within(tabs).getAllByRole("link").map((l) => l.textContent);
     expect(names.map((n) => n.replace(/\d+/g, "").trim())).toEqual([
-      "Skills", "Flagged this term", "Strengths", "Peer tutoring", "Meetings",
+      "Skills", "Flagged this term", "Strengths", "AI summary", "Peer tutoring", "Meetings",
     ]);
     expect(screen.queryByRole("heading", { name: "Meetings" })).toBeNull(); // not on the Skills tab
   });

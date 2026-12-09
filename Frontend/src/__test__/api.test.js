@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, clearSession, getToken, getUser, saveSession, shortId } from "../api.js";
+import { ApiError, api, clearSession, getToken, getUser, parseEvent, saveSession, shortId } from "../api.js";
 
 function mockFetch(status, body) {
   global.fetch = vi.fn().mockResolvedValue({
@@ -137,4 +137,64 @@ describe("decidePair", () => {
     await api.decidePair("p1", "rejected", "approved");
     expect(JSON.parse(global.fetch.mock.calls[1][1].body)).toEqual({ status: "rejected", from: "approved" });
   });
+});
+
+describe("AI summary endpoints", () => {
+  it("builds the teacher read URLs with the class filter", async () => {
+    mockFetch(200, { assignments: [] });
+    await api.assignmentSummaries("s 1", { classroomId: "c1" });
+    expect(global.fetch.mock.calls[0][0]).toMatch(/\/students\/s%201\/assignment-summaries\?classroom_id=c1$/);
+    mockFetch(200, { overviews: [] });
+    await api.studentOverview("s1", { classroomId: "c1" });
+    expect(global.fetch.mock.calls[0][0]).toMatch(/\/students\/s1\/overview\?classroom_id=c1$/);
+  });
+
+  it("posts teacher comments with for_student, and student replies with text only", async () => {
+    mockFetch(201, {});
+    await api.commentOnSummary("x1", "Hi", true);
+    let [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/assignment-summaries\/x1\/comments$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Hi", for_student: true });
+
+    mockFetch(201, {});
+    await api.commentOnOverview("o1", "Hi");
+    [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/student-overviews\/o1\/comments$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Hi", for_student: false });
+
+    mockFetch(201, {});
+    await api.replyToSummary("ss1", "Thanks");
+    [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/student-summaries\/ss1\/comments$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Thanks" });
+  });
+
+describe("analyst stream reader", () => {
+  it("parses one event block", () => {
+    expect(parseEvent('event: text\ndata: {"delta":"Hi"}')).toEqual({ event: "text", data: { delta: "Hi" } });
+    expect(parseEvent("event: ping")).toBeNull();
+  });
+
+  it("posts the message and calls onEvent for each event, even when split across chunks", async () => {
+    const chunks = ['event: text\ndata: {"delta":"He', 'llo"}\n\nevent: confirm\ndata: {"id":"c1"}\n\n', "event: done\ndata: {}\n\n"];
+    const enc = new TextEncoder();
+    let i = 0;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { getReader: () => ({ read: async () => (i < chunks.length ? { value: enc.encode(chunks[i++]), done: false } : { done: true }) }) },
+    });
+    const events = [];
+    await api.analystSend("c1", "Hi", (name, data) => events.push([name, data]));
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/classrooms\/c1\/analyst\/messages$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Hi" });
+    expect(events).toEqual([["text", { delta: "Hello" }], ["confirm", { id: "c1" }], ["done", {}]]);
+  });
+
+  it("throws the backend's message when the request fails", async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ detail: "busy" }) });
+    await expect(api.analystSend("c1", "Hi", () => {})).rejects.toMatchObject({ message: "busy", status: 409 });
+  });
+});
 });
