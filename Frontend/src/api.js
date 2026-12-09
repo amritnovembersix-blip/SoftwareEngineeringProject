@@ -143,6 +143,63 @@ async function request(method, path, { body, auth = true } = {}) {
 }
 
 const enc = encodeURIComponent;
+/** One server-sent event block ("event: x\ndata: {...}") -> { event, data }; null when it has no data. */
+export function parseEvent(block) {
+  let event = "message";
+  const data = [];
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+  }
+  if (!data.length) return null;
+  const raw = data.join("\n");
+  try {
+    return { event, data: JSON.parse(raw) };
+  } catch {
+    return { event, data: raw };
+  }
+}
+
+/**
+ * POST whose answer streams back as server-sent events (the class analyst).
+ * Calls onEvent(name, data) for each event as it arrives; resolves when the stream ends.
+ */
+async function streamEvents(path, body, onEvent) {
+  const headers = { "Content-Type": "application/json", Accept: "text/event-stream" };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  let response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+  } catch {
+    throw new ApiError(`Can't reach the backend at ${API_URL}. Is it running?`, 0);
+  }
+  if (response.status === 401) {
+    clearSession();
+    if (window.location.pathname !== "/login") window.location.assign("/login");
+    throw new ApiError("Your session has ended. Please sign in again.", 401);
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(detailText(data && data.detail) || `The backend returned ${response.status}.`, response.status);
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+    let cut;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const ev = parseEvent(buffer.slice(0, cut));
+      buffer = buffer.slice(cut + 2);
+      if (ev) onEvent(ev.event, ev.data);
+    }
+    if (done) break;
+  }
+}
 
 function qs(params) {
   const parts = Object.entries(params || {})
@@ -238,6 +295,22 @@ export const api = {
   mySummaries: (studentId) => request("GET", `/students/${enc(studentId)}/student-summaries`),
   replyToSummary: (summaryId, text) =>
     request("POST", `/student-summaries/${enc(summaryId)}/comments`, { body: { text } }),
+
+  // Class analyst (backend PRs #54, #55): one conversation per teacher and class
+  analystThread: (classroomId) => request("GET", `/classrooms/${enc(classroomId)}/analyst/thread`),
+  startClassReport: (classroomId, assignmentId) =>
+    request("POST", `/classrooms/${enc(classroomId)}/analyst/reports`, { body: { assignment_id: assignmentId } }),
+  // replies stream back: onEvent("text" | "tool" | "confirm" | "step" | "error" | "done", data)
+  analystSend: (classroomId, text, onEvent) =>
+    streamEvents(`/classrooms/${enc(classroomId)}/analyst/messages`, { text }, onEvent),
+  // answer: { decision: "approve" } | { decision: "edit", args } | { decision: "reject", message? }
+  analystAnswer: (classroomId, confirmationId, answer, onEvent) =>
+    streamEvents(`/classrooms/${enc(classroomId)}/analyst/confirmations/${enc(confirmationId)}`, answer, onEvent),
+
+  // Class reports (backend PR #55)
+  classReports: (classroomId) => request("GET", `/classrooms/${enc(classroomId)}/reports`),
+  classReport: (classroomId, reportId) =>
+    request("GET", `/classrooms/${enc(classroomId)}/reports/${enc(reportId)}`),
 };
 
 // ------------------------------------

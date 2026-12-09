@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, clearSession, getToken, getUser, saveSession, shortId } from "../api.js";
+import { ApiError, api, clearSession, getToken, getUser, parseEvent, saveSession, shortId } from "../api.js";
 
 function mockFetch(status, body) {
   global.fetch = vi.fn().mockResolvedValue({
@@ -168,4 +168,33 @@ describe("AI summary endpoints", () => {
     expect(url).toMatch(/\/student-summaries\/ss1\/comments$/);
     expect(JSON.parse(opts.body)).toEqual({ text: "Thanks" });
   });
+
+describe("analyst stream reader", () => {
+  it("parses one event block", () => {
+    expect(parseEvent('event: text\ndata: {"delta":"Hi"}')).toEqual({ event: "text", data: { delta: "Hi" } });
+    expect(parseEvent("event: ping")).toBeNull();
+  });
+
+  it("posts the message and calls onEvent for each event, even when split across chunks", async () => {
+    const chunks = ['event: text\ndata: {"delta":"He', 'llo"}\n\nevent: confirm\ndata: {"id":"c1"}\n\n', "event: done\ndata: {}\n\n"];
+    const enc = new TextEncoder();
+    let i = 0;
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      body: { getReader: () => ({ read: async () => (i < chunks.length ? { value: enc.encode(chunks[i++]), done: false } : { done: true }) }) },
+    });
+    const events = [];
+    await api.analystSend("c1", "Hi", (name, data) => events.push([name, data]));
+    const [url, opts] = global.fetch.mock.calls[0];
+    expect(url).toMatch(/\/classrooms\/c1\/analyst\/messages$/);
+    expect(JSON.parse(opts.body)).toEqual({ text: "Hi" });
+    expect(events).toEqual([["text", { delta: "Hello" }], ["confirm", { id: "c1" }], ["done", {}]]);
+  });
+
+  it("throws the backend's message when the request fails", async () => {
+    global.fetch = vi.fn().mockResolvedValue({ ok: false, status: 409, json: async () => ({ detail: "busy" }) });
+    await expect(api.analystSend("c1", "Hi", () => {})).rejects.toMatchObject({ message: "busy", status: 409 });
+  });
+});
 });
