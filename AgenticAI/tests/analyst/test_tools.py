@@ -371,3 +371,59 @@ def test_instructions_skip_a_released_or_missing_summary_and_need_a_report(ctx):
     ctx.deps.store.open("c1", "a1", "t1", engine.snapshot(ctx.deps.cfg), "h", None, T0)
     out = t["save_student_instructions"].invoke({"text": "x", "students": ["s0", "s1"]})
     assert out["students"] == [] and out["skipped"] == ["s0: summary already released", "s1: no summary yet"]
+
+
+def test_list_assignments_gives_the_ids_so_the_teacher_is_never_asked(ctx):
+    # The analyst asked a teacher for "the previous assignment's ID", which a teacher never sees.
+    ctx.deps.data.assignment_rows["c1"] = [
+        {"assignment_id": "a2", "title": "Essay 2", "submission_type": "essay", "due_at": "2027-02-01", "reviewed": 2},
+        {"assignment_id": "a1", "title": "Essay 1", "submission_type": "essay", "due_at": "2027-01-15", "reviewed": 2}]
+    out = _by_name(ctx)["list_assignments"].invoke({})
+    assert [a["assignment_id"] for a in out["assignments"]] == ["a2", "a1"]
+
+
+def test_class_findings_gather_every_student_with_a_skill(ctx):
+    # "Any common theme for the 9 students with argument findings?" got "the grouping tool only shows each
+    # student's strongest finding". This reads every student's findings on a code or code prefix.
+    rows = ctx.deps.data.finding_rows
+    rows[("c1", "s0", "a1")] = [{"id": "f1", "code": "9-10.W.1.A", "confidence": 0.9, "reasons": ["Claim is vague"]},
+                                {"id": "f2", "code": "5.L.1.B.b", "confidence": 0.9}]
+    rows[("c1", "s1", "a1")] = [{"id": "f3", "code": "9-10.W.1.B", "confidence": 0.7, "segments": [3]}]
+    ctx.deps.data.descriptions.update({"9-10.W.1.A": "Introduce a claim", "9-10.W.1.B": "Develop the claim"})
+    _open(ctx)
+    t = _by_name(ctx)
+    out = t["get_class_findings"].invoke({"code": "9-10.W.1"})
+    assert out["assignment_id"] == "a1" and out["count"] == 2
+    assert [(s["student_id"], [f["code"] for f in s["findings"]]) for s in out["students"]] == [
+        ("s0", ["9-10.W.1.A"]), ("s1", ["9-10.W.1.B"])]
+    assert out["descriptions"] == {"9-10.W.1.A": "Introduce a claim", "9-10.W.1.B": "Develop the claim"}
+    assert t["get_class_findings"].invoke({"code": "9-10.W.1.A"})["count"] == 1
+    assert t["get_class_findings"].invoke({"code": "9-10.W"})["count"] == 2
+    assert t["get_class_findings"].invoke({"code": "9-10.W.1.A.b"})["count"] == 0
+    assert t["get_class_findings"].invoke({"code": "9-10.W.1.AB"})["count"] == 0  # whole parts, not letters
+
+
+def test_describe_standards_reads_the_missouri_catalog(ctx):
+    # Asked "what is 4.L.1.A.c?", the analyst answered from Common Core instead of the standards SASS reviews.
+    ctx.deps.data.descriptions["4.L.1.A.c"] = "Use relative adverbs"
+    out = _by_name(ctx)["describe_standards"].invoke({"codes": ["4.L.1.A.c", "9.Z.9"]})
+    assert out == {"standards": {"4.L.1.A.c": "Use relative adverbs"}, "unknown": ["9.Z.9"]}
+
+
+def test_a_cut_off_excerpt_says_the_rest_is_unseen(ctx):
+    # The analyst called a cut-off excerpt "clean" though the rest of the segment was never shown to it.
+    ctx.segment_fn = lambda _sub, _a: [" ".join(f"w{i}" for i in range(500)), "short one"]
+    t = _by_name(ctx)
+    cut = t["get_submission_excerpt"].invoke({"student_id": "s0", "assignment_id": "a1", "segment": 1})
+    assert "not shown" in cut["note"]
+    whole = t["get_submission_excerpt"].invoke({"student_id": "s0", "assignment_id": "a1", "segment": 2})
+    assert "note" not in whole
+
+
+def test_instruction_groups_name_the_students_with_no_summary(ctx):
+    # Every save skipped ("no summary yet") and the analyst still went on to close; the tool says so up front.
+    ctx.deps.data.finding_rows[("c1", "s0", "a1")] = [{"id": "f1", "code": "9-10.RL.1.A", "confidence": 0.9}]
+    _teacher_summary(ctx, "s1")
+    _open(ctx)
+    out = _by_name(ctx)["suggest_instruction_groups"].invoke({})
+    assert out["no_summary_yet"] == ["s0"]

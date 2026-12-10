@@ -1,5 +1,6 @@
-"""The class analyst: a deepagents agent over the analyst tools. Each open report is its own conversation (the
-analyst reads earlier reports through its tools); with no report open, the teacher chats on the class's thread.
+"""The class analyst: a deepagents agent over the analyst tools. Each report is its own conversation (the analyst
+reads earlier reports through its tools). After a report closes, the chat goes on in its conversation until the next
+report opens; before the class's first report, the teacher chats on the class's thread.
 
 The report's remaining steps are added to the system prompt on every model call (steps_middleware), so the agent
 never has to remember where it was. Write tools stop for the teacher's approval (LangGraph interrupt).
@@ -29,12 +30,28 @@ def thread_id(teacher_id: str, classroom_id: str, report_id: object | None = Non
     return base if report_id is None else f"{base}:report:{report_id}"
 
 
+def thread_report(store, classroom_id: str) -> Report | None:
+    """The report whose conversation a chat turn joins: the open one, else the latest. A teacher who asks about the
+    report just closed must reach the conversation that holds it (the analyst once denied what it had just said)."""
+    report = store.get_open(classroom_id)
+    if report is None:
+        past = store.list(classroom_id)
+        report = past[0] if past else None
+    return report
+
+
 def report_text(ctx: AnalystContext) -> str:
     """The part of the system prompt that says where the open report stands, or that there is none."""
     store = ctx.deps.store
     report = store.get_open(ctx.classroom_id)
     if report is None:
-        return NO_REPORT
+        past = store.list(ctx.classroom_id)
+        if not past:
+            return NO_REPORT
+        last = past[0]
+        return (f"{NO_REPORT} The latest report ({last.id}, on assignment {last.assignment_id}) is {last.status}. "
+                "This conversation may be the one you had during it: what you said earlier in it stands. "
+                "get_report gives its steps, notes and questions.")
     step = engine.current_step(store, report)
     text = (f"## Open report\nAssignment: {report.assignment_id} (the tools' default assignment_id)\n"
             + engine.remaining_steps_text(store, store.get(report.id)))
@@ -99,8 +116,8 @@ def trace_scope(cfg: dict):
 
 
 def run_config(teacher_id: str, classroom_id: str, report: Report | None, step: str | None = None) -> dict:
-    """LangGraph run config for one chat turn: the open report's thread (else the class's), Langfuse callbacks and
-    trace metadata. The Langfuse session is the class's, so every report's turns group together."""
+    """LangGraph run config for one chat turn: the report's thread (thread_report picks it; None: the class's),
+    Langfuse callbacks and trace metadata. The Langfuse session is the class's, so every report's turns group together."""
     tid = thread_id(teacher_id, classroom_id)
     return {
         "configurable": {"thread_id": thread_id(teacher_id, classroom_id, report.id if report else None)},

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, getUser } from "../../api.js";
+import Markdown from "../../components/Markdown.jsx";
 import { EmptyState, PageGuide, Status } from "../../components/ui.jsx";
 
 /**
@@ -201,13 +202,13 @@ function Chat({ classroomId, thread }) {
         {messages.map((m, i) => (
           <div key={i} className={`analyst-msg ${m.role}`}>
             <span className="analyst-who">{m.role === "teacher" ? "You" : "Analyst"}</span>
-            <p>{m.text}</p>
+            {m.role === "teacher" ? <p>{m.text}</p> : <Markdown text={m.text} />}
           </div>
         ))}
         {draft && (
           <div className="analyst-msg analyst">
             <span className="analyst-who">Analyst</span>
-            <p>{draft}</p>
+            <Markdown text={draft} />
           </div>
         )}
         {activity && <p className="analyst-activity small muted">{activity}</p>}

@@ -1,4 +1,5 @@
-"""Demo reviews built from the answer key: rows the team can build against, labelled as demo data."""
+"""Demo reviews built from the answer key: rows the team can build against, labelled as demo data by their reviewer
+(answer-key-demo) only, so the analyst and the summaries read them as a review."""
 import pytest
 
 from agentic.models import word_count
@@ -25,11 +26,38 @@ def test_every_row_is_labelled_and_fits_the_schema(results):
         assert r.pipeline == "v2" and r.models == {REVIEWER: "answer-key"}
         assert all(v.reviewer == REVIEWER for v in r.verdicts)
         assert all(1 <= word_count(o.reason) <= 12 for o in r.observations)
-        assert all(f.summary.startswith("Demo data") and 1 <= word_count(f.summary) <= 40 for f in r.findings)
+        assert all(1 <= word_count(f.summary) <= 40 for f in r.findings)
         codes = [v.standard_code for v in r.verdicts]
         assert len(codes) == len(set(codes))
         assert {f.standard_code for f in r.findings} == {
             v.standard_code for v in r.verdicts if v.verdict == "growth_area"}
+
+
+def test_the_text_reads_as_a_review_not_as_demo_data(results):
+    # A teacher test: the analyst told the teacher "every finding is labeled Demo data, not a real review".
+    texts = [t for r in results for t in (
+        [f.summary for f in r.findings] + [x for f in r.findings for x in f.reasons] + [o.reason for o in r.observations]
+        + [k.rationale for k in r.links] + [v.strength_note for v in r.verdicts if v.strength_note])]
+    assert texts and not [t for t in texts if "demo" in t.lower()]
+
+
+def test_segments_are_inside_the_submission(results):
+    # A teacher test: findings on segments 8-15 of a submission with 4, so the excerpt tool could not show them.
+    from agentic.lms.coursedir_client import CourseDirLMSClient
+    from agentic.review.v2.segment import segment
+
+    lms = CourseDirLMSClient(lab_settings(None).data_dir, "2.00-control")
+    counts = {}
+    for r in results:
+        ref = r.submission_ref
+        key = (ref.assignment_id, ref.user_id)
+        if key not in counts:
+            sub = lms.get_submission(ref.course_id, ref.assignment_id, ref.user_id)
+            counts[key] = len(segment(sub, lms.get_assignment(ref.course_id, ref.assignment_id))[0])
+        n = max(1, counts[key])
+        assert all(1 <= s <= n for v in r.verdicts for s in v.segments), (key, n)
+        assert all(1 <= o.paragraph <= n for o in r.observations)
+    assert any(c > 1 for c in counts.values())
 
 
 def test_links_join_findings_of_the_same_submission_down_to_grades_3_to_5(results):
