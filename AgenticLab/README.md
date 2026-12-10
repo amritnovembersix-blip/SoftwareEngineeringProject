@@ -191,3 +191,20 @@ cd agentic_lab && ../agentic/.venv/Scripts/python -m pytest -q
 ```
 
 Lab tests reuse production's `tests/fakes.py` helpers (added to the path by `tests/conftest.py`).
+
+## LLM teacher (simulated teacher answers)
+
+`llm-teacher` has a model, different from the reviewer's, answer each current finding of one assignment as the
+class teacher (agree / disagree / dismiss with a reason), and scores it against the answer key. These are
+**simulated** answers: every posted reason starts with `[LLM teacher] `. The teacher never sees the AI's
+confidence or the answer key.
+
+```
+python -m agentic_lab llm-teacher --course 2.00-control --assignment ela9v2-a22 --db-env-file <file with DATABASE_URL>
+```
+
+Set `TEACHER_LLM_MODEL` (and `TEACHER_LLM_PROVIDER` / `TEACHER_LLM_API_KEY`) in `.env`. The default is a dry run
+on one student: it only writes a report. `--post` sends the answers to the local backend
+(`--api`, default `http://127.0.0.1:8002`) as the class's teacher; without `--student` that is the whole class.
+It needs `LLM_TEACHER_PASSWORD` in `agentic_lab/local/llm-teacher-login.env` (git-ignored), and skips findings
+that already have an answer.

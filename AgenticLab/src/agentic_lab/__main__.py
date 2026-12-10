@@ -17,7 +17,7 @@ from agentic.__main__ import _context, _err, _strands, reasoning_levels
 from agentic.review.v2.options import ReviewOptions
 from agentic_lab import eval as evaluation
 from agentic_lab import eval_v2
-from agentic_lab.config import audit_settings, lab_settings, synth_settings, synth_workers
+from agentic_lab.config import audit_settings, lab_settings, synth_settings, synth_workers, teacher_settings
 from agentic_lab import standards_v2, study as study_mod
 from agentic_lab.analytics_lab import results_from_answer_key
 from agentic_lab.labels import load_labels
@@ -505,6 +505,79 @@ def _spot_check(args: argparse.Namespace) -> int:
     return 0
 
 
+def _llm_teacher(args: argparse.Namespace) -> int:
+    """`llm-teacher`: simulated teacher answers for one assignment's findings (dry run unless --post)."""
+    import psycopg
+    from dotenv import dotenv_values
+
+    from agentic.tuning import load_pricing
+    from agentic_lab import llm_teacher as lt
+
+    try:
+        env_file = Path(args.env_file) if args.env_file else "auto"
+        base = lab_settings(env_file)
+        s = teacher_settings(base, env_file)
+        url = s.database_url_local
+        if args.db_env_file:
+            url = dotenv_values(args.db_env_file).get("DATABASE_URL") or ""
+            if not url:
+                return _err(f"no DATABASE_URL in {args.db_env_file}")
+        login = {}
+        if args.post:  # check before spending anything
+            login = dotenv_values(args.login_file or base.reports_dir.parent / "llm-teacher-login.env")
+            if not login.get("LLM_TEACHER_PASSWORD"):
+                return _err("--post needs LLM_TEACHER_PASSWORD in the login file")
+        with psycopg.connect(url) as conn:
+            conn.read_only = True
+            reviews = lt.read_reviews(conn, f"{args.assignment}@{args.course}")
+        if not reviews:
+            return _err("no current findings for that course and assignment")
+        lt.check_distinct(s.llm_model, [r.models for r in reviews.values()])
+        planted = lt.read_planted(base.data_dir, args.course, args.assignment)
+        students = list(reviews)
+        if args.student or not args.post:  # a dry run is always one student
+            students = [lt.pick_student({k: r.findings for k, r in reviews.items()}, planted, args.student)]
+        chat = build_chat(s)
+        price = load_pricing(base.config_dir).get(s.llm_model)
+    except (LookupError, ValueError, FileNotFoundError) as err:
+        return _err(str(err))
+    except Exception as err:  # noqa: BLE001 - class only: a connection message can hold the URL
+        print(f"llm-teacher failed: {type(err).__name__}", file=sys.stderr)
+        return 1
+
+    rows, failed = [], None
+    try:
+        for student in students:
+            r = reviews[student]
+            print(f"student {student[:8]}: {len(r.findings)} findings")
+            essay = lt.read_essay(base.data_dir, args.course, args.assignment, student, r.attempt)
+            answered = lt.answer_findings(chat, r, essay, planted.get(student, set()), progress=print)
+            rows += answered
+            if args.post:
+                posted, skipped = lt.post_answers(answered, args.api, login.get("LLM_TEACHER_EMAIL")
+                                                  or lt.LOGIN_EMAIL, login["LLM_TEACHER_PASSWORD"])
+                print(f"  posted {posted}, skipped {skipped} already answered")
+    except Exception as err:  # noqa: BLE001 - class + status only: a message may quote essay text
+        failed = _failure(err)
+        print(f"llm-teacher stopped: {failed}", file=sys.stderr)
+    if rows:
+        one = students[0] if len(students) == 1 else None
+        text = lt.render_report(rows, course=args.course, assignment=args.assignment, student=one,
+                                model=s.llm_model, price=price,
+                                class_findings=sum(len(r.findings) for r in reviews.values()),
+                                class_students=len(reviews), posted=args.post)
+        stamp = datetime.now().strftime("%Y%m%dT%H%M%S")
+        out = Path(args.out) if args.out else base.reports_dir / f"llm-teacher-{stamp}.md"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(text, encoding="utf-8")
+        score = lt.score(rows)
+        print(f"agree on planted {score.rate(score.planted_agree, score.planted)}, "
+              f"on unplanted {score.rate(score.unplanted_agree, score.unplanted)}")
+        print(f"cost: {lt.cost_of(rows, price).line()}")
+        print(f"Report: {out}")
+    return 1 if failed else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="agentic_lab")
     sub = p.add_subparsers(dest="command", required=True)
@@ -622,6 +695,20 @@ def main(argv: list[str] | None = None) -> int:
     asim.add_argument("--assignments", type=int, default=3, help="how many assignments, in order (default 3)")
     asim.add_argument("--max-turns", type=int, default=40, help="teacher turns per report before it closes incomplete")
     asim.set_defaults(func=_analyst_sim)
+    te = sub.add_parser("llm-teacher", help="an LLM answers each finding as the teacher (SIMULATED answers)")
+    te.add_argument("--course", required=True, help="v2 course folder version, e.g. 2.00-control")
+    te.add_argument("--assignment", required=True, help="assignment file id, e.g. ela9v2-a22")
+    te.add_argument("--student", help="student hash prefix (a dry run without it picks a mixed student)")
+    mode = te.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="write only the report (the default)")
+    mode.add_argument("--post", action="store_true",
+                      help="post answers through the backend; without --student, the whole class")
+    te.add_argument("--api", default="http://127.0.0.1:8002", help="local backend to post to")
+    te.add_argument("--db-env-file", help="read DATABASE_URL from this file (default: DATABASE_URL_LOCAL)")
+    te.add_argument("--env-file", help="read settings from this .env instead of the repo's")
+    te.add_argument("--login-file", help="LLM_TEACHER_EMAIL/_PASSWORD (default: local/llm-teacher-login.env)")
+    te.add_argument("--out", help="Markdown report path (default: reports folder)")
+    te.set_defaults(func=_llm_teacher)
     args = p.parse_args(argv)
     tracing.configure(lab_settings(), session_id=tracing.session_name("agentic_lab", args.command))
     try:

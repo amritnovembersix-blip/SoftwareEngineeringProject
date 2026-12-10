@@ -1,0 +1,954 @@
+{
+  "model": "gemini-4-argon",
+  "writer_model": "gemini-3.8-flash",
+  "n_sampled": 40,
+  "n_usable": 40,
+  "n_unusable": 0,
+  "population": 583,
+  "calls": 40,
+  "wall_seconds": 43.6,
+  "usage": {
+    "source": "estimate from prompt size (the ChatModel Adapter exposes no token usage)",
+    "input_tokens_est": 40352,
+    "output_tokens_est": 6000
+  },
+  "coverage": [
+    {
+      "dimension": "arm",
+      "value": "control",
+      "population": 288,
+      "sampled": 17,
+      "required": true
+    },
+    {
+      "dimension": "arm",
+      "value": "intervention",
+      "population": 295,
+      "sampled": 23,
+      "required": true
+    },
+    {
+      "dimension": "band",
+      "value": "Approaching",
+      "population": 106,
+      "sampled": 8,
+      "required": true
+    },
+    {
+      "dimension": "band",
+      "value": "Beginning",
+      "population": 195,
+      "sampled": 12,
+      "required": true
+    },
+    {
+      "dimension": "band",
+      "value": "Developing",
+      "population": 186,
+      "sampled": 15,
+      "required": true
+    },
+    {
+      "dimension": "band",
+      "value": "on-track",
+      "population": 96,
+      "sampled": 5,
+      "required": true
+    },
+    {
+      "dimension": "kind",
+      "value": "intervention",
+      "population": 7,
+      "sampled": 3,
+      "required": true
+    },
+    {
+      "dimension": "kind",
+      "value": "regular",
+      "population": 576,
+      "sampled": 37,
+      "required": false
+    },
+    {
+      "dimension": "module",
+      "value": "ri",
+      "population": 327,
+      "sampled": 26,
+      "required": true
+    },
+    {
+      "dimension": "module",
+      "value": "rl",
+      "population": 256,
+      "sampled": 14,
+      "required": true
+    },
+    {
+      "dimension": "original",
+      "value": "fail",
+      "population": 34,
+      "sampled": 3,
+      "required": true
+    },
+    {
+      "dimension": "original",
+      "value": "pass",
+      "population": 549,
+      "sampled": 37,
+      "required": false
+    },
+    {
+      "dimension": "profile",
+      "value": "Fluent writer, shallow analysis",
+      "population": 99,
+      "sampled": 5,
+      "required": true
+    },
+    {
+      "dimension": "profile",
+      "value": "Foundational gaps",
+      "population": 96,
+      "sampled": 4,
+      "required": true
+    },
+    {
+      "dimension": "profile",
+      "value": "On track",
+      "population": 128,
+      "sampled": 7,
+      "required": true
+    },
+    {
+      "dimension": "profile",
+      "value": "Regressing",
+      "population": 64,
+      "sampled": 7,
+      "required": true
+    },
+    {
+      "dimension": "profile",
+      "value": "Strong reader, weak conventions",
+      "population": 132,
+      "sampled": 13,
+      "required": true
+    },
+    {
+      "dimension": "profile",
+      "value": "Vocabulary",
+      "population": 64,
+      "sampled": 4,
+      "required": true
+    },
+    {
+      "dimension": "quirk",
+      "value": "no",
+      "population": 224,
+      "sampled": 14,
+      "required": false
+    },
+    {
+      "dimension": "quirk",
+      "value": "yes",
+      "population": 359,
+      "sampled": 26,
+      "required": true
+    },
+    {
+      "dimension": "type",
+      "value": "essay",
+      "population": 72,
+      "sampled": 7,
+      "required": true
+    },
+    {
+      "dimension": "type",
+      "value": "paragraph",
+      "population": 328,
+      "sampled": 20,
+      "required": true
+    },
+    {
+      "dimension": "type",
+      "value": "short_answer",
+      "population": 183,
+      "sampled": 13,
+      "required": true
+    }
+  ],
+  "sample": [
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-i01-19102824",
+      "assignment_id": "ela9v2-i01",
+      "profile": "Strong reader, weak conventions",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a17-c42bac31",
+      "assignment_id": "ela9v2-a17",
+      "profile": "Foundational gaps",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a10-ae7f134a",
+      "assignment_id": "ela9v2-a10",
+      "profile": "Regressing",
+      "band": "on-track"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a08-abfc1139",
+      "assignment_id": "ela9v2-a08",
+      "profile": "On track",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a16-306ad6db",
+      "assignment_id": "ela9v2-a16",
+      "profile": "Fluent writer, shallow analysis",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a22-6439d8cd",
+      "assignment_id": "ela9v2-a22",
+      "profile": "Vocabulary",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a06-cdfd2232",
+      "assignment_id": "ela9v2-a06",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a22-47263a68",
+      "assignment_id": "ela9v2-a22",
+      "profile": "Strong reader, weak conventions",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a13-19102824",
+      "assignment_id": "ela9v2-a13",
+      "profile": "Strong reader, weak conventions",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a17-808fd497",
+      "assignment_id": "ela9v2-a17",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a22-a380601c",
+      "assignment_id": "ela9v2-a22",
+      "profile": "Regressing",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a20-907d71e5",
+      "assignment_id": "ela9v2-a20",
+      "profile": "On track",
+      "band": "on-track"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-i02-713b4304",
+      "assignment_id": "ela9v2-i02",
+      "profile": "Fluent writer, shallow analysis",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a17-ae7f134a",
+      "assignment_id": "ela9v2-a17",
+      "profile": "Regressing",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a18-cdfd2232",
+      "assignment_id": "ela9v2-a18",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a06-fe466587",
+      "assignment_id": "ela9v2-a06",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a03-88f09041",
+      "assignment_id": "ela9v2-a03",
+      "profile": "Vocabulary",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a02-19b1d6b3",
+      "assignment_id": "ela9v2-a02",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a08-649f00e5",
+      "assignment_id": "ela9v2-a08",
+      "profile": "Fluent writer, shallow analysis",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a13-dea3e007",
+      "assignment_id": "ela9v2-a13",
+      "profile": "Foundational gaps",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a07-916e13a4",
+      "assignment_id": "ela9v2-a07",
+      "profile": "On track",
+      "band": "on-track"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a03-94dd923a",
+      "assignment_id": "ela9v2-a03",
+      "profile": "Regressing",
+      "band": "on-track"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a22-808fd497",
+      "assignment_id": "ela9v2-a22",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a22-4b6afb4f",
+      "assignment_id": "ela9v2-a22",
+      "profile": "Vocabulary",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a13-a13a6b85",
+      "assignment_id": "ela9v2-a13",
+      "profile": "Regressing",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a02-306ad6db",
+      "assignment_id": "ela9v2-a02",
+      "profile": "Fluent writer, shallow analysis",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a22-d4bfd3c9",
+      "assignment_id": "ela9v2-a22",
+      "profile": "On track",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a18-746314ec",
+      "assignment_id": "ela9v2-a18",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a13-5660cf80",
+      "assignment_id": "ela9v2-a13",
+      "profile": "Fluent writer, shallow analysis",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a18-94dd923a",
+      "assignment_id": "ela9v2-a18",
+      "profile": "Regressing",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a18-2daba848",
+      "assignment_id": "ela9v2-a18",
+      "profile": "On track",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a16-19102824",
+      "assignment_id": "ela9v2-a16",
+      "profile": "Strong reader, weak conventions",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a02-7c2fed71",
+      "assignment_id": "ela9v2-a02",
+      "profile": "Foundational gaps",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a14-ae7f134a",
+      "assignment_id": "ela9v2-a14",
+      "profile": "Regressing",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-control",
+      "submission_id": "sub-control-ela9v2-a16-916e13a4",
+      "assignment_id": "ela9v2-a16",
+      "profile": "On track",
+      "band": "on-track"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-i01-746314ec",
+      "assignment_id": "ela9v2-i01",
+      "profile": "Strong reader, weak conventions",
+      "band": "Beginning"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a12-fe466587",
+      "assignment_id": "ela9v2-a12",
+      "profile": "Strong reader, weak conventions",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a18-5e1250cd",
+      "assignment_id": "ela9v2-a18",
+      "profile": "Vocabulary",
+      "band": "Developing"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a07-2daba848",
+      "assignment_id": "ela9v2-a07",
+      "profile": "On track",
+      "band": "Approaching"
+    },
+    {
+      "version": "2.00-intervention",
+      "submission_id": "sub-intervention-ela9v2-a17-c4c43fff",
+      "assignment_id": "ela9v2-a17",
+      "profile": "Foundational gaps",
+      "band": "Beginning"
+    }
+  ],
+  "n_possibly_unjudged": 0,
+  "per_check": {
+    "agreement": {
+      "n": 11,
+      "both_present": 11,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "evidence": {
+      "n": 14,
+      "both_present": 14,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "mechanics": {
+      "n": 4,
+      "both_present": 4,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "organization": {
+      "n": 9,
+      "both_present": 7,
+      "both_absent": 1,
+      "original_only": 0,
+      "audit_only": 1,
+      "percent_agreement": 0.8888888888888888,
+      "kappa": 0.608695652173913
+    },
+    "quirk:3.L.1.A.d": {
+      "n": 2,
+      "both_present": 2,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:3.W.1.B.d": {
+      "n": 4,
+      "both_present": 4,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:3.W.2.A.a": {
+      "n": 4,
+      "both_present": 4,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:3.W.3.A.g": {
+      "n": 1,
+      "both_present": 1,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:4.W.1.A.c": {
+      "n": 2,
+      "both_present": 2,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:4.W.3.A.c": {
+      "n": 4,
+      "both_present": 4,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:5.L.1.A.e": {
+      "n": 2,
+      "both_present": 1,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 1,
+      "percent_agreement": 0.5,
+      "kappa": 0.0
+    },
+    "quirk:5.W.2.B.a": {
+      "n": 1,
+      "both_present": 1,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:8.W.2.A.a": {
+      "n": 2,
+      "both_present": 2,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:8.W.2.A.b": {
+      "n": 1,
+      "both_present": 1,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "quirk:8.W.2.A.c": {
+      "n": 3,
+      "both_present": 3,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "sentence_boundaries": {
+      "n": 15,
+      "both_present": 15,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "theme_central_idea": {
+      "n": 3,
+      "both_present": 3,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    },
+    "vocabulary": {
+      "n": 4,
+      "both_present": 4,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 0,
+      "percent_agreement": 1.0,
+      "kappa": null
+    }
+  },
+  "totals": {
+    "family": {
+      "n": 60,
+      "both_present": 58,
+      "both_absent": 1,
+      "original_only": 0,
+      "audit_only": 1,
+      "percent_agreement": 0.9833333333333333,
+      "kappa": 0.659090909090908
+    },
+    "quirk": {
+      "n": 26,
+      "both_present": 25,
+      "both_absent": 0,
+      "original_only": 0,
+      "audit_only": 1,
+      "percent_agreement": 0.9615384615384616,
+      "kappa": 0.0
+    },
+    "all": {
+      "n": 86,
+      "both_present": 83,
+      "both_absent": 1,
+      "original_only": 0,
+      "audit_only": 2,
+      "percent_agreement": 0.9767441860465116,
+      "kappa": 0.49112426035502926
+    }
+  },
+  "per_band": {
+    "on-track": {
+      "checks": {
+        "n": 0,
+        "both_present": 0,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": null,
+        "kappa": null
+      },
+      "submissions": {
+        "n": 5,
+        "both_pass": 5,
+        "both_fail": 0,
+        "original_pass_audit_fail": 0,
+        "original_fail_audit_pass": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      }
+    },
+    "Approaching": {
+      "checks": {
+        "n": 12,
+        "both_present": 12,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "submissions": {
+        "n": 8,
+        "both_pass": 8,
+        "both_fail": 0,
+        "original_pass_audit_fail": 0,
+        "original_fail_audit_pass": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      }
+    },
+    "Developing": {
+      "checks": {
+        "n": 38,
+        "both_present": 37,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 1,
+        "percent_agreement": 0.9736842105263158,
+        "kappa": 0.0
+      },
+      "submissions": {
+        "n": 15,
+        "both_pass": 14,
+        "both_fail": 0,
+        "original_pass_audit_fail": 0,
+        "original_fail_audit_pass": 1,
+        "percent_agreement": 0.9333333333333333,
+        "kappa": 0.0
+      }
+    },
+    "Beginning": {
+      "checks": {
+        "n": 36,
+        "both_present": 34,
+        "both_absent": 1,
+        "original_only": 0,
+        "audit_only": 1,
+        "percent_agreement": 0.9722222222222222,
+        "kappa": 0.6538461538461537
+      },
+      "submissions": {
+        "n": 12,
+        "both_pass": 10,
+        "both_fail": 1,
+        "original_pass_audit_fail": 0,
+        "original_fail_audit_pass": 1,
+        "percent_agreement": 0.9166666666666666,
+        "kappa": 0.6249999999999998
+      }
+    }
+  },
+  "submissions": {
+    "n": 40,
+    "both_pass": 37,
+    "both_fail": 1,
+    "original_pass_audit_fail": 0,
+    "original_fail_audit_pass": 2,
+    "percent_agreement": 0.95,
+    "kappa": 0.4805194805194798
+  },
+  "without_unjudged": {
+    "per_check": {
+      "agreement": {
+        "n": 11,
+        "both_present": 11,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "evidence": {
+        "n": 14,
+        "both_present": 14,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "mechanics": {
+        "n": 4,
+        "both_present": 4,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "organization": {
+        "n": 9,
+        "both_present": 7,
+        "both_absent": 1,
+        "original_only": 0,
+        "audit_only": 1,
+        "percent_agreement": 0.8888888888888888,
+        "kappa": 0.608695652173913
+      },
+      "quirk:3.L.1.A.d": {
+        "n": 2,
+        "both_present": 2,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:3.W.1.B.d": {
+        "n": 4,
+        "both_present": 4,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:3.W.2.A.a": {
+        "n": 4,
+        "both_present": 4,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:3.W.3.A.g": {
+        "n": 1,
+        "both_present": 1,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:4.W.1.A.c": {
+        "n": 2,
+        "both_present": 2,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:4.W.3.A.c": {
+        "n": 4,
+        "both_present": 4,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:5.L.1.A.e": {
+        "n": 2,
+        "both_present": 1,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 1,
+        "percent_agreement": 0.5,
+        "kappa": 0.0
+      },
+      "quirk:5.W.2.B.a": {
+        "n": 1,
+        "both_present": 1,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:8.W.2.A.a": {
+        "n": 2,
+        "both_present": 2,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:8.W.2.A.b": {
+        "n": 1,
+        "both_present": 1,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "quirk:8.W.2.A.c": {
+        "n": 3,
+        "both_present": 3,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "sentence_boundaries": {
+        "n": 15,
+        "both_present": 15,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "theme_central_idea": {
+        "n": 3,
+        "both_present": 3,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      },
+      "vocabulary": {
+        "n": 4,
+        "both_present": 4,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 0,
+        "percent_agreement": 1.0,
+        "kappa": null
+      }
+    },
+    "totals": {
+      "family": {
+        "n": 60,
+        "both_present": 58,
+        "both_absent": 1,
+        "original_only": 0,
+        "audit_only": 1,
+        "percent_agreement": 0.9833333333333333,
+        "kappa": 0.659090909090908
+      },
+      "quirk": {
+        "n": 26,
+        "both_present": 25,
+        "both_absent": 0,
+        "original_only": 0,
+        "audit_only": 1,
+        "percent_agreement": 0.9615384615384616,
+        "kappa": 0.0
+      },
+      "all": {
+        "n": 86,
+        "both_present": 83,
+        "both_absent": 1,
+        "original_only": 0,
+        "audit_only": 2,
+        "percent_agreement": 0.9767441860465116,
+        "kappa": 0.49112426035502926
+      }
+    },
+    "submissions": {
+      "n": 40,
+      "both_pass": 37,
+      "both_fail": 1,
+      "original_pass_audit_fail": 0,
+      "original_fail_audit_pass": 2,
+      "percent_agreement": 0.95,
+      "kappa": 0.4805194805194798
+    }
+  },
+  "extras": {
+    "submissions_with_extra": 0,
+    "top_codes": [],
+    "non_code_entries": 0
+  }
+}

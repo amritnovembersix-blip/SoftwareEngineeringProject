@@ -253,7 +253,7 @@ docker compose up --exit-code-from flyway flyway
 | `review` | Review one student's essay (student hash prefix; MVP). With `--course`: one v2 review (see below) | `review 1a2b --strategy full --persist` |
 | `load-standards` | Embed and load the standards spreadsheet into Postgres | `load-standards` (or `--file <xlsx>`); `--reference` loads the full state corpus into `standard_reference` (no embeddings, no key) |
 | `seed-demo` | Seed the demo teacher, classroom, students, enrollments and assignment (no reviews) | `seed-demo --classroom 1.01` |
-| `reset-reviews` | DEV/DEMO only: delete one classroom's review results so it can be reviewed again (keeps standards, classroom, students) | `reset-reviews --classroom 1.01` |
+| `reset-reviews` | DEV/DEMO only: delete one classroom's review results so it can be reviewed again (keeps standards, classroom, students). With `--assignment` and `--student` (repeatable, id prefix of 6+ characters), only those students' work on that assignment, e.g. late essays to review live; everyone else's is kept. Rerun `analyze` afterwards | `reset-reviews --classroom 1.01`; `reset-reviews --classroom 2.00-control --assignment ela9v2-a22 --student 19b1d6b3` |
 | `analyze` | Trend analysis from the saved reviews: concept statuses, top gaps, reteach groups, pair suggestions. `--as-of` is the end of that day (America/Chicago); `--no-save` writes no snapshots | `analyze --classroom 1.01 --as-of 2026-11-01 --no-save` |
 
 `generate-essays` and `evaluate` are lab commands: `python -m agentic_lab ...` (see `agentic_lab/README.md`).
