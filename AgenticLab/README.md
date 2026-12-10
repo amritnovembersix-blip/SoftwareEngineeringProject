@@ -37,6 +37,7 @@ and `REPORTS_DIR` to `agentic_lab/local/reports` unless those are set.
 | `generate-essays` | Generate synthetic essays from a classroom's labels | `generate-essays --classroom 1.02 --overwrite` |
 | `evaluate` | Score reviews against the labels; writes `eval-<ts>.json` and `.md` | `evaluate --strategy both --compare-context` |
 | `spot-check` | Sample about 15 flags the answer key didn't plant (spread across students and reviewers) from the flag log that `evaluate --course` writes as it goes, and write a Markdown file to mark by hand: assignment prompt, the response numbered as the reviewer saw it, what was planted, the full standard text, and Real / Real problem, wrong standard / False. Works mid-run. The file quotes the synthetic essays, so it stays in the git-ignored reports folder | `spot-check --n 15` |
+| `evaluate --saved-db` | Score reviews already saved in `DATABASE_URL_LOCAL` (for example the full-semester run) with the same code as a live run, without calling a model. A saved review has no trace, so there are no By stage rows, step counts or link checks | `evaluate --course 2.00-control --profile supervised --saved-db` |
 | `evaluate --profile supervised` | The supervised profile (planner, critic, arbiter). The report adds a **By stage** table (precision, recall and planted codes lost after each step), chain flags (unplanted, same concept line as a planted code at another grade) and step counts. `--baseline-log flags-*.jsonl` scores an earlier run's flag log on the same submissions as the baseline row; `--no-planner`, `--no-critic` and `--no-arbiter` measure one step at a time | `evaluate --course 2.00-control --through-week 3 --students 6 --profile supervised --baseline-log local/reports/flags-20261112T122056.jsonl` |
 | `spot-check --removed` | Sample the flags the supervised profile's critic and arbiter removed, and ask whether each removal was right | `spot-check --removed --n 15` |
 | `fill-demo` | Fill Postgres with labelled demo reviews from the answer key and run the analytics, so the Backend and Frontend have rows to build against. No model and no API keys. Safe to rerun | `fill-demo --through-week 7` |
@@ -190,3 +191,20 @@ cd agentic_lab && ../agentic/.venv/Scripts/python -m pytest -q
 ```
 
 Lab tests reuse production's `tests/fakes.py` helpers (added to the path by `tests/conftest.py`).
+
+## LLM teacher (simulated teacher answers)
+
+`llm-teacher` has a model, different from the reviewer's, answer each current finding of one assignment as the
+class teacher (agree / disagree / dismiss with a reason), and scores it against the answer key. These are
+**simulated** answers: every posted reason starts with `[LLM teacher] `. The teacher never sees the AI's
+confidence or the answer key.
+
+```
+python -m agentic_lab llm-teacher --course 2.00-control --assignment ela9v2-a22 --db-env-file <file with DATABASE_URL>
+```
+
+Set `TEACHER_LLM_MODEL` (and `TEACHER_LLM_PROVIDER` / `TEACHER_LLM_API_KEY`) in `.env`. The default is a dry run
+on one student: it only writes a report. `--post` sends the answers to the local backend
+(`--api`, default `http://127.0.0.1:8002`) as the class's teacher; without `--student` that is the whole class.
+It needs `LLM_TEACHER_PASSWORD` in `agentic_lab/local/llm-teacher-login.env` (git-ignored), and skips findings
+that already have an answer.

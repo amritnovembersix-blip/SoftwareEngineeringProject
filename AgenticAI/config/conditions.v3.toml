@@ -1,6 +1,6 @@
 # Where each skill is often tested: context for the reviewer, not a checklist (audit finding R5).
 # conditions.v3: conditions.v2 without "titles of works" under L.1.B, which drew unplanted title-underlining flags
-# (docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md). Keys are strand.bigIdea.concept; a "3-5:" or
+# (agentic_lab/docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md). Keys are strand.bigIdea.concept; a "3-5:" or
 # "6+:" prefix limits an entry to that band (finding R7). Lookup tries the band key, then the plain key.
 
 "L.1.A" = ["sentences with more than one clause", "verb tenses across a passage", "pronouns across a passage",

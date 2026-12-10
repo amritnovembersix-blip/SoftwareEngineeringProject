@@ -567,3 +567,50 @@ def test_reset_forgets_the_analyst_conversation_of_that_class_only(seeded3):
     left = {r[0] for r in conn.execute("SELECT thread_id FROM checkpoints WHERE thread_id = ANY(%s)",
                                        (list(threads),))}
     assert left == {"t:some_other_class", "t:some_other_class:report:r2"} and counts["checkpoints"] >= 2
+
+
+def test_unreview_removes_only_the_named_students_work_on_one_assignment(seeded):
+    """Demo setup: make a few students' essays look unreviewed (late work), keep everyone else's."""
+    from agentic.results.reset import unreview_submissions
+
+    conn, _ = seeded
+    w = PostgresResultsWriter(conn)
+    w.save(_result(sub="sub-1"))  # student H
+    other = _result(sub="sub-2")
+    w.save(other.model_copy(update={"submission_ref": other.submission_ref.model_copy(update={"user_id": "b" * 64})}))
+    sid = conn.execute("SELECT id FROM submission WHERE lms_submission_id = 'sub-1'").fetchone()[0]
+    fid = conn.execute("SELECT id FROM finding WHERE submission_id = %s LIMIT 1", (sid,)).fetchone()[0]
+    conn.execute("INSERT INTO teacher_response (finding_id, teacher_id, stance) VALUES (%s, 'demo-teacher', 'agree')",
+                 (fid,))
+
+    counts = unreview_submissions(conn, "classroom_1.01", "asg-classroom_1.01-essay1", ["aaaaaa"])
+    assert counts["submission"] == 1 and counts["teacher_response"] == 1 and counts["finding"] >= 2
+    assert not w.is_reviewed("sub-1", 1)  # Review class picks it up again
+    assert w.is_reviewed("sub-2", 1)      # everyone else is untouched
+    assert _n(conn, "finding", f"submission_id = '{sid}'") == 0
+
+
+def test_unreview_matches_an_assignment_by_its_curriculum_id_and_refuses_no_students(seeded):
+    from agentic.results.reset import unreview_submissions
+
+    conn, _ = seeded
+    conn.execute("UPDATE assignment SET lms_assignment_id = 'ela9v2-a22@1.01' "
+                 "WHERE lms_assignment_id = 'asg-classroom_1.01-essay1'")
+    PostgresResultsWriter(conn)  # nothing saved: zero rows, no error
+    assert unreview_submissions(conn, "classroom_1.01", "ela9v2-a22", ["aaaaaa"])["submission"] == 0
+    with pytest.raises(ValueError):
+        unreview_submissions(conn, "classroom_1.01", "ela9v2-a22", [])
+    with pytest.raises(ValueError):
+        unreview_submissions(conn, "classroom_1.01", "ela9v2-a22", ["ab"])  # too short to be one student
+
+
+def test_unreview_also_removes_that_submissions_summary(seeded3):
+    """A summary points at its submission (V12), so un-reviewing work with a summary must remove it first."""
+    from agentic.results.reset import unreview_submissions
+
+    conn = seeded3
+    PostgresResultsWriter(conn).save(_with_summary(_v2_result()))
+    lms = conn.execute("SELECT a.lms_assignment_id, s.student_id FROM submission s "
+                       "JOIN assignment a ON a.id = s.assignment_id WHERE s.lms_submission_id = 'sub-1'").fetchone()
+    counts = unreview_submissions(conn, "classroom_1.01", lms[0], [lms[1][:6]])
+    assert counts["assignment_summary"] == 1 and counts["submission"] == 1

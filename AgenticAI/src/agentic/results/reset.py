@@ -74,3 +74,50 @@ def _delete_analytics(conn, lms_course_id: str, delete) -> None:
     delete("concept_status", f"classroom_id = %s OR review_run_id IN ({runs})", (cid, cid))
     delete("class_concept_week", f"classroom_id = %s OR review_run_id IN ({runs})", (cid, cid))
     delete("review_run", "run_type = 'trend_analysis' AND scope->>'classroom_id' = %s", (cid,))
+
+
+MIN_PREFIX = 6  # a student id prefix this long names one student (ids are 64-char hashes)
+
+
+def unreview_submissions(conn, lms_course_id: str, assignment: str, students: list[str]) -> dict[str, int]:
+    """Dev/demo: make some students' work on one assignment look unreviewed (e.g. late essays to
+    review live), keeping everyone else's. Deletes those submissions and everything hanging off them,
+    in one transaction, so "Review class" reviews them again.
+
+    `assignment` is the LMS assignment ID or its curriculum ID (`ela9v2-a22` matches
+    `ela9v2-a22@2.00-control`); `students` are student id prefixes, at least MIN_PREFIX characters.
+    Rerun the class analysis afterwards for the "before" picture."""
+    if not students:
+        raise ValueError("name at least one student; reset_reviews clears a whole class")
+    if any(len(p) < MIN_PREFIX for p in students):
+        raise ValueError(f"student id prefixes need at least {MIN_PREFIX} characters")
+    counts: dict[str, int] = {}
+
+    def delete(table: str, sql: str, params) -> None:
+        counts[table] = conn.execute(f"DELETE FROM {table} WHERE {sql}", params).rowcount
+
+    with conn.transaction():
+        subs = [r[0] for r in conn.execute(
+            "SELECT s.id FROM submission s JOIN assignment a ON a.id = s.assignment_id "
+            "JOIN classroom c ON c.id = a.classroom_id "
+            "WHERE c.lms_course_id = %s AND (a.lms_assignment_id = %s OR a.lms_assignment_id LIKE %s) "
+            "AND s.student_id LIKE ANY(%s)",
+            (lms_course_id, assignment, assignment + "@%", [p + "%" for p in students])).fetchall()]
+        runs = [r[0] for r in conn.execute(
+            "SELECT DISTINCT review_run_id FROM submission WHERE id = ANY(%s)", (subs,)).fetchall()]
+        # Their AI summaries (V12) point at the submissions: those go first, with any comments on them.
+        delete("summary_comment", "target_type = 'assignment_summary' AND target_id IN "
+               "(SELECT id FROM assignment_summary WHERE submission_id = ANY(%s))", (subs,))
+        delete("assignment_summary", "submission_id = ANY(%s)", (subs,))
+        findings = "finding_id IN (SELECT id FROM finding WHERE submission_id = ANY(%s))"
+        delete("finding_link", findings, (subs,))
+        delete("verdict", "submission_id = ANY(%s)", (subs,))
+        delete("teacher_response", findings, (subs,))
+        delete("finding_observation", findings, (subs,))
+        delete("finding_standard", findings, (subs,))
+        delete("finding", "submission_id = ANY(%s)", (subs,))
+        delete("observation", "submission_id = ANY(%s)", (subs,))
+        delete("submission", "id = ANY(%s)", (subs,))
+        delete("review_run", "id = ANY(%s) AND NOT EXISTS (SELECT 1 FROM submission s WHERE s.review_run_id = review_run.id) "
+               "AND NOT EXISTS (SELECT 1 FROM trend_insight t WHERE t.review_run_id = review_run.id)", (runs,))
+    return counts

@@ -258,18 +258,28 @@ def _seed_demo(args: argparse.Namespace) -> int:
 
 
 def _reset_reviews(args: argparse.Namespace) -> int:
-    from agentic.results.reset import reset_reviews
+    from agentic.results.reset import reset_reviews, unreview_submissions
 
     s = Settings.load()
     classroom_id = dataset.course_id(args.classroom)  # the LMS course ID
+    if bool(args.assignment) != bool(args.student):
+        return _err("--assignment and --student go together (or leave both out to reset the whole class)")
     try:
         conn = wiring.connect(s)
         with conn:
-            counts = reset_reviews(conn, classroom_id)
+            if args.assignment:
+                counts = unreview_submissions(conn, classroom_id, args.assignment, args.student)
+            else:
+                counts = reset_reviews(conn, classroom_id)
+    except ValueError as err:
+        return _err(str(err))
     except Exception as err:  # noqa: BLE001 - print class only, never the message
         print(f"reset-reviews failed: {type(err).__name__}", file=sys.stderr)
         return 1
-    print(f"reset {classroom_id}: " + ", ".join(f"{t} {n}" for t, n in counts.items()))
+    what = f"{args.assignment} for {len(args.student)} student(s) in " if args.assignment else ""
+    print(f"reset {what}{classroom_id}: " + ", ".join(f"{t} {n}" for t, n in counts.items()))
+    if args.assignment:
+        print("Rerun `analyze` for the class's before picture; Review class will review these again.")
     print("POST /sweeps can review this class again now. The webhook remembers attempts it reviewed "
           "until the agentic service restarts.")
     return 0
@@ -461,6 +471,9 @@ def main(argv: list[str] | None = None) -> int:
     sd.set_defaults(func=_seed_demo)
     rr = sub.add_parser("reset-reviews", help="DEV/DEMO: delete one classroom's review results")
     rr.add_argument("--classroom", required=True, help="classroom version, e.g. 1.01")
+    rr.add_argument("--assignment", help="only this assignment (LMS id or curriculum id, e.g. ela9v2-a22)")
+    rr.add_argument("--student", action="append", metavar="PREFIX",
+                    help="only this student (id prefix, 6+ characters); repeat for several")
     rr.set_defaults(func=_reset_reviews)
     an = sub.add_parser("analyze", help="trend analysis of a classroom (or one student) from saved reviews")
     an.add_argument("--classroom", required=True, help="classroom version, e.g. 1.01")

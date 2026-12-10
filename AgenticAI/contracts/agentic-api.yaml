@@ -1,0 +1,851 @@
+openapi: 3.1.0
+info:
+  title: SASS Agentic Service API
+  version: 0.1.0-draft
+  description: |
+    Status: DRAFT · Author: Justin Keck · Owner: TBD · Last changed: 2026-10-14
+
+    Starts agentic reviews of student submissions against the Missouri Learning Standards,
+    reports run status, and manages the review policy.
+
+    - Every trigger reduces to the same job: review a submission attempt unless it has already
+      been reviewed. The idempotency key is (lms_submission_id, attempt).
+    - Results (observations, findings, trend insights) are NOT served here. Consumers read
+      them from Postgres (see db/migrations/).
+    - Work is asynchronous: triggers return 202 with a run_id to poll.
+    - IDs: every course, assignment, student (user), and submission ID in this API is the
+      LMS's ID (as in contracts/mock-lms-api.yaml), never a SASS database key. `run_id` is the
+      only SASS-issued ID. In Postgres the LMS IDs live in the `lms_*` columns.
+
+    Implementation status (agentic/src/agentic/service/, `python -m agentic serve`):
+    - Built: /health, /events/submission-graded, /sweeps, /trend-analyses, /runs/{run_id}, GET/PUT /review-policy,
+      and the class analyst chat (/classrooms/{classroom_id}/analyst/...).
+    - Runs are held in memory and lost on restart; the Postgres writer still refuses a second
+      review of an attempt (the run then reports a skip with reason `already_reviewed`).
+    - The policy is held in memory. `on_grade` takes effect; `on_due_date` and `schedules` are
+      validated and stored but nothing fires them yet (no scheduler).
+    - Trend analyses also run automatically (`trigger: after_review`) when a sweep ends and a minute after the
+      last webhook review (debounced); their runs appear in `/runs/{run_id}` with `run_type: trend_analysis`.
+servers:
+  - url: http://localhost:8000
+    description: Local agentic service (docker compose)
+security:
+  - serviceToken: []
+paths:
+  /events/submission-graded:
+    post:
+      operationId: submissionGraded
+      summary: Receive the LMS submission_graded webhook (on_grade mode)
+      description: |
+        - If `on_grade` is disabled, the event is acknowledged and ignored
+          (`ignored: true`, `reason: mode_disabled`).
+        - If this (submission_id, attempt) was already reviewed or is being reviewed, the
+          existing run is returned with `duplicate: true` (LMS webhooks may be delivered more
+          than once, and re-grades send the event again).
+        - The event is a notification only. The service fetches the attempt from the LMS and
+          ignores any grade or state data in the event.
+      security:
+        - webhookSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmissionGradedEvent'
+      responses:
+        '202':
+          description: Accepted, duplicate, or ignored.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TriggerAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /sweeps:
+    post:
+      operationId: startSweep
+      summary: Review every eligible submission not yet reviewed (manual or catch-up)
+      description: |
+        Reviews the latest attempt of each submitted, non-excused submission in scope that has
+        not been reviewed, including attempts whose earlier review failed.
+        With no body, the scope is every assignment in every active course.
+        Safe to repeat: already-reviewed attempts are skipped.
+        The run's trigger is `manual`. Its counts update as each review finishes, so callers can
+        poll /runs/{run_id} for progress. One failed review does not stop the others; the run then
+        ends `failed` with `error` like "2 of 25 reviews failed (RuntimeError)".
+        `user_id` narrows the scope to one student: their submissions in the course, or in one
+        assignment with `assignment_id`.
+        An unknown `course_id` returns 422 with error code `unknown_course`, an unknown
+        `assignment_id` 422 with `unknown_assignment`, and a `user_id` with no submission in scope
+        422 with `unknown_student`. Empty or blank IDs are a 422
+        (`validation_failed`), never "every course". If a named course's data can't be read, the
+        answer is 502 `lms_data_error` naming the course; a sweep of every course skips such a
+        course and lists it in the run's `unreadable_courses`.
+        While a sweep of the same scope is queued or running, that run is returned with
+        `duplicate: true` and nothing new starts.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SweepRequest'
+      responses:
+        '202':
+          description: Sweep started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TriggerAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+        '502':
+          description: The LMS returned data for the named course that could not be read (`lms_data_error`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /trend-analyses:
+    post:
+      operationId: startTrendAnalysis
+      summary: Start a trend analysis for a classroom or one student
+      description: |
+        Reads the persisted verdicts (ids, codes, levels, confidences; never student text) and writes
+        immutable snapshots: concept statuses and, for a classroom, the weekly distribution, reteach
+        groups and peer-pair suggestions. Current (not superseded) reviews only; verdicts whose finding the
+        teacher's latest answer disagrees with or dismisses are counted as meets (the teacher overruled them; the finding itself is
+        unchanged). Every analysis is a new run: nothing is overwritten.
+        - The course and, for `scope: student`, the user are resolved now: an unknown one is a 422.
+        - The run is `run_type: trend_analysis`, `trigger: manual`. Settings (attention, secure and
+          trend windows, grouping and pairing limits) are snapshotted when the run starts.
+        - At most one classroom-scope analysis of a classroom runs at a time (student-scope analyses do not take
+          that lock); the analysis runs in the background.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TrendAnalysisRequest'
+      responses:
+        '202':
+          description: Analysis accepted; poll `GET /runs/{run_id}`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TriggerAccepted'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /runs/{run_id}:
+    get:
+      operationId: getRun
+      summary: Get the status of a run
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The run.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /review-policy:
+    get:
+      operationId: getReviewPolicy
+      summary: Get the system-wide review policy
+      responses:
+        '200':
+          description: The current policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      operationId: putReviewPolicy
+      summary: Replace the review policy (app admin)
+      description: |
+        Validates every cron expression and the timezone, then reloads the scheduler.
+        Invalid input returns 422 (error codes `invalid_cron`, `invalid_timezone`) and leaves
+        the current policy unchanged.
+        Proposed: restricted to a new "app admin" role (the proposal defines only teacher and
+        student).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewPolicy'
+      responses:
+        '200':
+          description: The saved policy.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewPolicy'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /settings:
+    get:
+      operationId: getSettings
+      summary: Teacher/admin review settings, one entry per key
+      description: |
+        Defaults come from agentic/config/review-settings.toml; a stored override wins. A review takes
+        a snapshot of these at its start.
+      responses:
+        '200':
+          description: Every setting with its effective value.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Setting'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /settings/{key}:
+    put:
+      operationId: putSetting
+      summary: Change a setting (appends a history row)
+      description: |
+        Validated against the key's type and bounds; invalid input returns 422 with the key in
+        `details.fields` and changes nothing. A setting that is not built yet (for example
+        `extension_check_enabled` = true) is a 422 "not available". An unknown key is a 404.
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingChange'
+      responses:
+        '200':
+          description: The setting with its new value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Setting'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /settings/{key}/history:
+    get:
+      operationId: getSettingHistory
+      summary: Every change to a setting, newest first
+      parameters:
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The change rows (empty when never overridden).
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SettingHistoryRow'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /classrooms/{classroom_id}/analyst/messages:
+    post:
+      operationId: postAnalystMessage
+      summary: Send the teacher's chat message to the class analyst
+      description: |
+        One conversation per teacher and class (thread `<teacher_id>:<classroom_id>`, kept across restarts).
+        `classroom_id` and `teacher_id` are SASS ids (`classroom.id`, `teacher.id`), as the backend's own routes
+        use; the backend sets `teacher_id` from the signed-in teacher.
+        - A report open longer than `report_stale_days` closes as incomplete first.
+        - The reply streams as server-sent events (`text/event-stream`), see `AnalystEvent`. The stream always ends
+          with `done`. A write tool (saving a comment, saving overviews, closing the report) stops the turn with a
+          `confirm` event; answer it with `POST .../confirmations/{id}`.
+        - One turn at a time per conversation: a second request while one is running gets 409 `busy`.
+      parameters:
+        - $ref: '#/components/parameters/ClassroomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalystMessage'
+      responses:
+        '200':
+          $ref: '#/components/responses/AnalystStream'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /classrooms/{classroom_id}/analyst/confirmations/{confirmation_id}:
+    post:
+      operationId: postAnalystConfirmation
+      summary: Approve, edit or reject the write the analyst is waiting on
+      description: |
+        Resumes the turn the `confirm` event stopped, and streams the rest of it like a message.
+        409 `no_pending_confirmation` when that confirmation is not the one waiting (already answered, or stale).
+        `edit` replaces the tool's arguments (`args`); `reject` may say why (`message`, read by the analyst).
+      parameters:
+        - $ref: '#/components/parameters/ClassroomId'
+        - name: confirmation_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalystConfirmation'
+      responses:
+        '200':
+          $ref: '#/components/responses/AnalystStream'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationFailed'
+  /classrooms/{classroom_id}/analyst/thread:
+    get:
+      operationId: getAnalystThread
+      summary: The conversation so far, the open report and any write waiting for approval
+      description: For opening the chat sidebar. A stale report closes as incomplete first.
+      parameters:
+        - $ref: '#/components/parameters/ClassroomId'
+        - name: teacher_id
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The thread.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalystThread'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /classrooms/{classroom_id}/analyst/reports:
+    post:
+      operationId: startAnalystReport
+      summary: Start a class report on an assignment ("Review class")
+      description: |
+        Opens a report on the assignment now. A report open on another assignment closes as incomplete, and its
+        unresolved students and questions carry over. 409 `report_open` when one is already open for this assignment.
+      parameters:
+        - $ref: '#/components/parameters/ClassroomId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teacher_id, assignment_id]
+              properties:
+                teacher_id:
+                  type: string
+                assignment_id:
+                  type: string
+                  description: SASS assignment id (`assignment.id`).
+      responses:
+        '201':
+          description: The report is open.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [report_id]
+                properties:
+                  report_id:
+                    type: string
+                    format: uuid
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /health:
+    get:
+      operationId: health
+      summary: Liveness check
+      security: []
+      responses:
+        '200':
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ok
+components:
+  parameters:
+    ClassroomId:
+      name: classroom_id
+      in: path
+      required: true
+      description: SASS classroom id (`classroom.id`).
+      schema:
+        type: string
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: Service-to-service token from `AGENTIC_API_TOKEN`.
+    webhookSecret:
+      type: apiKey
+      in: header
+      name: X-SASS-Webhook-Secret
+      description: Shared secret from `WEBHOOK_SECRET`, sent by the LMS.
+  responses:
+    Unauthorized:
+      description: Missing or invalid credentials.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: Authenticated but not allowed.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: Not found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The request conflicts with the current state (`busy`, `no_pending_confirmation`, `report_open`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    AnalystStream:
+      description: Server-sent events (`AnalystEvent`), ending with `done`.
+      content:
+        text/event-stream:
+          schema:
+            $ref: '#/components/schemas/AnalystEvent'
+    ValidationFailed:
+      description: The request is invalid.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+    SubmissionGradedEvent:
+      type: object
+      description: The same shape as the mock LMS webhook (contracts/mock-lms-api.yaml).
+      required: [metadata, body]
+      properties:
+        metadata:
+          type: object
+          required: [event_name, event_time]
+          properties:
+            event_name:
+              type: string
+              const: submission_graded
+            event_time:
+              type: string
+              format: date-time
+        body:
+          type: object
+          required: [submission_id, assignment_id, course_id, user_id, attempt]
+          properties:
+            submission_id:
+              type: string
+            assignment_id:
+              type: string
+            course_id:
+              type: string
+            user_id:
+              type: string
+            attempt:
+              type: integer
+              minimum: 1
+    SweepRequest:
+      type: object
+      description: Optional scope. `assignment_id` and `user_id` each require `course_id`.
+      properties:
+        course_id:
+          type: string
+          minLength: 1
+          description: LMS course ID. Surrounding spaces are trimmed; blank is rejected.
+        assignment_id:
+          type: string
+          minLength: 1
+          description: LMS assignment ID. Surrounding spaces are trimmed; blank is rejected.
+        user_id:
+          type: string
+          minLength: 1
+          description: One student's LMS user ID. Surrounding spaces are trimmed; blank is rejected.
+      dependentRequired:
+        assignment_id: [course_id]
+        user_id: [course_id]
+    TrendAnalysisRequest:
+      type: object
+      required: [scope, course_id]
+      properties:
+        scope:
+          type: string
+          enum: [classroom, student]
+        course_id:
+          type: string
+          description: LMS course ID of the classroom.
+        user_id:
+          type: string
+          description: LMS user ID of the student. Required when `scope` is `student`.
+        as_of:
+          type: string
+          format: date-time
+          description: Only work due by this time counts (timezone required). Default is everything reviewed so far.
+    TriggerAccepted:
+      type: object
+      required: [run_id, duplicate, ignored]
+      properties:
+        run_id:
+          type: [string, 'null']
+          description: null only when `ignored` is true.
+        duplicate:
+          type: boolean
+          description: true when an existing run for this attempt was returned.
+        ignored:
+          type: boolean
+        reason:
+          type: [string, 'null']
+          enum: [mode_disabled, null]
+    SkipReason:
+      type: string
+      enum:
+        - already_reviewed
+        - excused
+        - not_submitted
+        - unsupported_subject
+        - no_standards_in_scope
+        - unsupported_type
+      description: |
+        - `unsupported_subject`: the course is not ELA (Math is future work).
+        - `no_standards_in_scope`: the course grade is below the corpus (grades 3–12).
+        - `unsupported_type`: the assignment is multiple choice; SASS reviews written work only.
+    Run:
+      type: object
+      required:
+        - run_id
+        - run_type
+        - trigger
+        - status
+        - submission_count
+        - completed_count
+        - skipped_count
+        - skips
+        - created_at
+      properties:
+        run_id:
+          type: string
+        run_type:
+          type: string
+          enum: [submission_review, trend_analysis]
+        trigger:
+          type: string
+          enum: [on_grade, on_due_date, scheduled, manual, after_review]
+        status:
+          type: string
+          enum: [queued, running, succeeded, failed]
+        submission_count:
+          type: integer
+          minimum: 0
+        completed_count:
+          type: integer
+          minimum: 0
+        skipped_count:
+          type: integer
+          minimum: 0
+        skips:
+          type: array
+          items:
+            type: object
+            required: [submission_id, reason]
+            properties:
+              submission_id:
+                type: string
+                description: LMS submission ID.
+              attempt:
+                type: [integer, 'null']
+                minimum: 1
+                description: null when the student has not submitted.
+              reason:
+                $ref: '#/components/schemas/SkipReason'
+        unreadable_courses:
+          type: array
+          items:
+            type: string
+          description: Courses a sweep of every course skipped because their data could not be read.
+        paused:
+          type: [string, 'null']
+          enum: [daily_quota, null]
+          description: |
+            `daily_quota` when the daily LLM request budget ran out: the run finished (status
+            `succeeded`) with the reviews it completed, and the submissions not yet reviewed were left
+            unclaimed. The next trigger resumes them.
+        error:
+          type: [string, 'null']
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, 'null']
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+    Setting:
+      type: object
+      required: [key, value, source, description]
+      properties:
+        key:
+          type: string
+        value:
+          description: The effective value (an integer, number, boolean or string, per the key's type).
+        source:
+          type: string
+          enum: [default, override]
+        description:
+          type: string
+    SettingChange:
+      type: object
+      required: [value, changed_by]
+      properties:
+        value:
+          description: Must match the key's type (integer, number, boolean or string), bounds and choices. A change that breaks a rule across keys (for example `attention_hits` larger than `attention_window`) is a 422 naming both keys.
+        changed_by:
+          type: string
+          minLength: 1
+    SettingHistoryRow:
+      type: object
+      required: [key, value, changed_by, changed_at]
+      properties:
+        key:
+          type: string
+        value: {}
+        changed_by:
+          type: string
+        changed_at:
+          type: string
+          format: date-time
+    ReviewPolicy:
+      type: object
+      required: [submission_review, trend_analysis, timezone]
+      properties:
+        submission_review:
+          type: object
+          required: [on_grade, on_due_date, schedules]
+          properties:
+            on_grade:
+              type: boolean
+              description: Review when the LMS reports a submission as graded.
+            on_due_date:
+              type: boolean
+              description: |
+                Review each student's latest attempt when their effective due date
+                (cached_due_date) passes. Late work is picked up by the next sweep or grading.
+            schedules:
+              type: array
+              description: Cron expressions (5-field), in `timezone`. Each fires a sweep.
+              items:
+                type: string
+                examples: ['0 2 * * *']
+        trend_analysis:
+          type: object
+          x-status: planned
+          required: [after_review, min_new_findings, schedules]
+          properties:
+            after_review:
+              type: boolean
+            min_new_findings:
+              type: integer
+              minimum: 1
+            schedules:
+              type: array
+              items:
+                type: string
+        timezone:
+          type: string
+          description: IANA timezone name.
+          examples: [America/Chicago]
+      examples:
+        - submission_review:
+            on_grade: true
+            on_due_date: false
+            schedules: ['0 2 * * *']
+          trend_analysis:
+            after_review: false
+            min_new_findings: 3
+            schedules: []
+          timezone: America/Chicago
+    AnalystMessage:
+      type: object
+      required: [teacher_id, text]
+      properties:
+        teacher_id:
+          type: string
+        text:
+          type: string
+          minLength: 1
+          maxLength: 8000
+    AnalystConfirmation:
+      type: object
+      required: [teacher_id, decision]
+      properties:
+        teacher_id:
+          type: string
+        decision:
+          type: string
+          enum: [approve, edit, reject]
+        args:
+          type: object
+          description: For `edit`, the tool's new arguments (one pending action only).
+        message:
+          type: string
+          maxLength: 2000
+          description: For `reject`, why (the analyst reads it).
+    AnalystEvent:
+      description: |
+        One server-sent event: `event: <name>` then `data: <JSON>`.
+        - `text` `{delta}`: part of the analyst's reply.
+        - `tool` `{name}`: the analyst is using a tool (for a status line).
+        - `confirm` `{id, tool, args, count}`: a write waits for the teacher (`count` > 1 when several calls share
+          one decision).
+        - `step` `{steps}`: the open report's steps changed.
+        - `error` `{type}`: the turn failed (the error class only).
+        - `done` `{}`: always last.
+      type: object
+      required: [event, data]
+      properties:
+        event:
+          type: string
+          enum: [text, tool, confirm, step, error, done]
+        data:
+          type: object
+    AnalystStep:
+      type: object
+      required: [id, title, status]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum: [pending, current, done, skipped, excluded]
+    AnalystThread:
+      type: object
+      required: [messages, report, pending_confirmation]
+      properties:
+        messages:
+          type: array
+          items:
+            type: object
+            required: [role, text]
+            properties:
+              role:
+                type: string
+                enum: [teacher, analyst]
+              text:
+                type: string
+        report:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, assignment_id, steps]
+              properties:
+                id:
+                  type: string
+                  format: uuid
+                assignment_id:
+                  type: string
+                steps:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/AnalystStep'
+        pending_confirmation:
+          oneOf:
+            - type: 'null'
+            - type: object
+              required: [id, tool, args, count]
+              properties:
+                id:
+                  type: string
+                tool:
+                  type: string
+                  enum: [save_teacher_comment, save_overviews, close_report]
+                args:
+                  type: object
+                count:
+                  type: integer
+                  minimum: 1

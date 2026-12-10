@@ -70,6 +70,23 @@ def audit_settings(s: Settings, env_file: Path | None | str = "auto") -> Setting
     return s.model_copy(update=updates)
 
 
+def teacher_settings(s: Settings, env_file: Path | None | str = "auto") -> Settings:
+    """`s` with the llm-teacher model: TEACHER_LLM_MODEL is required; TEACHER_LLM_PROVIDER/_API_KEY/_RPM/
+    _REASONING are optional and fall back to the LLM_<X> value in `s`, except that a key is never handed to
+    another provider."""
+    values = _synth_env(env_file)
+    updates: dict[str, str | int] = {}
+    for name in ("provider", "model", "api_key", "rpm", "reasoning"):
+        v = values.get(f"TEACHER_LLM_{name.upper()}")
+        if v is not None and v.strip():
+            updates[f"llm_{name}"] = int(v) if name == "rpm" else v.strip()
+    if "llm_model" not in updates:
+        raise ValueError("TEACHER_LLM_MODEL is not set: the teacher needs a model other than the reviewer's")
+    if updates.get("llm_provider", s.llm_provider) != s.llm_provider and "llm_api_key" not in updates:
+        raise ValueError("TEACHER_LLM_API_KEY is not set (the teacher's provider differs from LLM_PROVIDER)")
+    return s.model_copy(update=updates)
+
+
 def synth_workers(env_file: Path | None | str = "auto") -> int:
     """SYNTH_WORKERS (parallel generate-course writing tasks), read like SYNTH_LLM_*; unset or blank = 8."""
     v = (_synth_env(env_file).get("SYNTH_WORKERS") or "").strip()
