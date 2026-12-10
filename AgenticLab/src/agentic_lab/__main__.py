@@ -423,6 +423,24 @@ def _study(args: argparse.Namespace) -> int:
     return 0
 
 
+def _backfill_summaries(args: argparse.Namespace) -> int:
+    import agentic_lab.backfill_summaries as bf
+
+    s = lab_settings()
+    print(f"model: {s.llm_provider} {s.llm_model}")
+    try:
+        c = bf.backfill(s, through_week=args.through_week, workers=args.workers, dry_run=args.dry_run)
+    except (LookupError, ValueError, FileNotFoundError) as err:
+        return _err(str(err))
+    except Exception as err:  # noqa: BLE001 - class + status only
+        print(f"backfill-summaries failed: {_failure(err)}", file=sys.stderr)
+        return 1
+    print(f"teacher summaries: pending {c.pending}, written {c.written}, empty {c.empty}, failed {c.failed}")
+    if not args.dry_run:
+        print(f"overviews: {c.overviews}; student summaries released: {c.released}")
+    return 0
+
+
 def _fill_demo(args: argparse.Namespace) -> int:
     from agentic_lab.fill_demo import fill_demo
 
@@ -575,6 +593,12 @@ def main(argv: list[str] | None = None) -> int:
     fd.add_argument("--through-week", type=int, default=7, help="last week to fill (default 7: trends are still moving)")
     fd.add_argument("--reset", action="store_true", help="delete the 2.00 classrooms' review results first (DEV/DEMO)")
     fd.set_defaults(func=_fill_demo)
+    bs = sub.add_parser("backfill-summaries", help="AI summaries, overviews and released student summaries for the "
+                                                   "fill-demo data (real model calls)")
+    bs.add_argument("--through-week", type=int, default=11, help="last week to summarize (default 11)")
+    bs.add_argument("--workers", type=int, default=4, help="model calls at once (default 4; LLM_RPM still applies)")
+    bs.add_argument("--dry-run", action="store_true", help="print what would be summarized; no model calls")
+    bs.set_defaults(func=_backfill_summaries)
     asim = sub.add_parser("analyst-sim", help="a synthetic teacher and student talk class reports through with the "
                                               "analyst (real models; scratch database)")
     asim.add_argument("--course", required=True, help="course version, e.g. 2.00-control")

@@ -422,7 +422,7 @@ def test_essay_review_ends_with_an_assignment_summary(tmp_path, chat):
 
     res = _review_jsonl(_jsonl(tmp_path))
     assert res.assignment_summary is not None and res.assignment_summary.claims
-    assert res.prompt_versions["summary"] == "summary_assignment.v1"
+    assert res.prompt_versions["summary"] == "summary_assignment.v2"
     assert chat.calls[-1][0] is SummaryDraft and "summary" in res.usage
     assert "<student_submission>" in chat.calls[-1][2]
 

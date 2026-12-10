@@ -6,6 +6,7 @@ are kept out of the overview, so it tracks the student's work alone.
 """
 from __future__ import annotations
 
+import re
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -70,9 +71,33 @@ def _allowed(ctx: StudentContext) -> set[str]:
 
 def draft_overview(chat: ChatModel, template: str, ctx: StudentContext, mode: Literal["rewrite", "update"],
                    teacher_note: str | None = None) -> tuple[SummaryDraft, Usage]:
-    draft, usage = chat.complete(template.replace("{notice}", UNTRUSTED_NOTICE),
-                                 _user_prompt(ctx, mode, teacher_note), SummaryDraft)
-    return filter_claims(draft, _allowed(ctx)), usage
+    """The model's overview, keeping only claims that cite listed codes. A claim that writes a code in its sentences
+    (the prompt says citations only) gets one retry with a reminder; claims that still do are dropped."""
+    system, user = template.replace("{notice}", UNTRUSTED_NOTICE), _user_prompt(ctx, mode, teacher_note)
+    allowed = _allowed(ctx)
+    draft, usage = chat.complete(system, user, SummaryDraft)
+    draft = filter_claims(draft, allowed)
+    if any(_names_a_code(c.text) for c in draft.claims):
+        retry, more = chat.complete(system, user + _NO_CODES_REMINDER, SummaryDraft)
+        usage = _add(usage, more)
+        draft = filter_claims(retry, allowed).model_copy(
+            update={"injection_suspected": draft.injection_suspected or retry.injection_suspected})
+    return draft.model_copy(update={"claims": [c for c in draft.claims if not _names_a_code(c.text)]}), usage
+
+
+_CODE_IN_TEXT = re.compile(r"(?<![\w.-])\d+(?:-\d+)?\.[A-Z]{1,3}\.\d")  # 9.W.1, 9-10.RL.2.A, 3.L.1.A.a
+_NO_CODES_REMINDER = ("\n\nYour last answer wrote standard codes in a claim's sentences. Put codes only in citations; "
+                      "describe each skill in plain words.")
+
+
+def _names_a_code(text: str) -> bool:
+    return bool(_CODE_IN_TEXT.search(text))
+
+
+def _add(a: Usage, b: Usage) -> Usage:
+    return Usage(input_tokens=a.input_tokens + b.input_tokens, output_tokens=a.output_tokens + b.output_tokens,
+                 estimated=a.estimated or b.estimated, thinking_tokens=a.thinking_tokens + b.thinking_tokens,
+                 calls=a.calls + b.calls)
 
 
 def student_context(store: SummaryStore, concepts: ConceptsReader, classroom_id: str, student_id: str,

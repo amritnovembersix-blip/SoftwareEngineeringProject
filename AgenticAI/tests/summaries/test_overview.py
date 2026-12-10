@@ -15,7 +15,7 @@ S = Settings(fake_llm=True)
 
 def _chat(codes=("9.W.1.A.a",)):
     return FakeChatModel({SummaryDraft: lambda _s, _u: SummaryDraft(
-        claims=[Claim(text=f"About {c}", citations=[c]) for c in codes])})
+        claims=[Claim(text=f"About skill {i}", citations=[c]) for i, c in enumerate(codes)])})
 
 
 def _summary(fx, student, assignment, body="Thesis unclear.", code="9.W.1.A.a"):
@@ -81,7 +81,8 @@ def test_overviews_track_the_student_not_the_teachers_plans_or_comments():
 
 
 def test_prompts_name_the_student_once_then_say_they():
-    for name in ("overview_student.v1", "summary_assignment.v1", "analyst/system.v1", "analyst/student_reader.v1"):
+    for name in ("overview_student.v1", "overview_student.v2", "summary_assignment.v1", "summary_assignment.v2",
+                 "analyst/system.v1", "analyst/student_reader.v1"):
         text = (Path(S.prompts_dir) / f"{name}.md").read_text(encoding="utf-8")
         assert "they/their" in text and "never he or she" in text, name
 
@@ -116,5 +117,36 @@ def test_baseline_updates_after_a_new_summary():
 def test_config_defaults():
     cfg = load_summary_config(S.config_dir)
     assert cfg.overview_last_n_summaries == 6
-    assert cfg.overview_prompt == "overview_student.v1" and cfg.student_prompt == "summary_student.v1"
-    assert (Path(S.prompts_dir) / "overview_student.v1.md").exists()
+    assert cfg.overview_prompt == "overview_student.v2" and cfg.student_prompt == "summary_student.v1"
+    assert (Path(S.prompts_dir) / "overview_student.v2.md").exists()
+
+
+def _scripted(*drafts):
+    answers = iter(drafts)
+    return FakeChatModel({SummaryDraft: lambda _s, _u: next(answers)})
+
+
+def test_codes_in_sentences_get_one_retry():
+    coded = SummaryDraft(claims=[Claim(text="Thesis work on 9.W.1.A.a is steady.", citations=["9.W.1.A.a"])])
+    clean = SummaryDraft(claims=[Claim(text="Thesis work is steady.", citations=["9.W.1.A.a"])])
+    chat = _scripted(coded, clean)
+    draft, usage = draft_overview(chat, TEMPLATE, _ctx(), "rewrite")
+    assert [c.text for c in draft.claims] == ["Thesis work is steady."]
+    assert len(chat.calls) == 2 and "codes only in citations" in chat.calls[1][2]
+    _, one = draft_overview(_scripted(clean), TEMPLATE, _ctx(), "rewrite")
+    assert usage.input_tokens > one.input_tokens  # both calls counted
+
+
+def test_claims_still_naming_codes_after_the_retry_are_dropped():
+    coded = SummaryDraft(claims=[Claim(text="Steady on 9-10.W.1.A.", citations=["9.W.1.A.a"]),
+                                 Claim(text="Thesis work is steady.", citations=["9.W.1.A.a"])])
+    chat = _scripted(coded, coded)
+    draft, _ = draft_overview(chat, TEMPLATE, _ctx(), "rewrite")
+    assert [c.text for c in draft.claims] == ["Thesis work is steady."]
+    assert len(chat.calls) == 2
+
+
+def test_clean_overview_makes_one_call():
+    chat = _chat()
+    draft_overview(chat, TEMPLATE, _ctx(), "rewrite")
+    assert len(chat.calls) == 1
