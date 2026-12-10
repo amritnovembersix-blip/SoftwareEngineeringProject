@@ -118,3 +118,31 @@ def test_teacher_response_is_recorded_and_read_back(db_conn, env):
     assert (got["stance"], got["response_reason"]) == ("dismiss", "not worth acting on")
     assert not data.respond("another-class", fid, teacher, "agree", None)
     assert not data.respond(fx.classroom_id, "not-a-uuid", teacher, "agree", None)
+
+
+def test_assignments_list_the_class_with_reviewed_counts(db_conn, env):
+    # The analyst asked a teacher for an assignment id; it now looks them up.
+    fx, _std, _code, data = env
+    db_conn.execute("UPDATE assignment SET due_at = '2026-11-01' WHERE id = %s", (fx.assignment_id,))
+    db_conn.execute("UPDATE assignment SET due_at = '2026-11-15' WHERE id = %s", (fx.assignment2_id,))
+    for s in fx.students[:2]:
+        _reviewed(db_conn, fx.submissions[(s, fx.assignment_id)])
+    rows = data.assignments(fx.classroom_id)
+    assert [(r["assignment_id"], r["reviewed"]) for r in rows] == [(fx.assignment2_id, 0), (fx.assignment_id, 2)]
+    assert rows[0]["due_at"].startswith("2026-11-15") and rows[0]["title"]
+    assert data.assignments("another-class") == []
+
+
+def test_findings_carry_the_reviews_short_reasons(db_conn, env):
+    fx, std, _code, data = env
+    s0 = fx.students[0]
+    sub = fx.submissions[(s0, fx.assignment_id)]
+    _reviewed(db_conn, sub)
+    _finding(db_conn, sub, std, 0.9)
+    fid = data.findings(fx.classroom_id, s0, fx.assignment_id)[0]["id"]
+    for i, reason in ((1, "Second claim is vague"), (0, "Claim lacks support")):
+        oid = db_conn.execute("INSERT INTO observation (submission_id, chunk_index, level, standard_id, reason) "
+                              "VALUES (%s, %s, 'paragraph', %s, %s) RETURNING id", (sub, i, std, reason)).fetchone()[0]
+        db_conn.execute("INSERT INTO finding_observation (finding_id, observation_id) VALUES (%s, %s)", (fid, oid))
+    assert data.findings(fx.classroom_id, s0, fx.assignment_id)[0]["reasons"] == [
+        "Claim lacks support", "Second claim is vague"]

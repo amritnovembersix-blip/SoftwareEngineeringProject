@@ -1,6 +1,9 @@
 """Lab only: fill Postgres with demo reviews built from the v2 answer key, so the Backend and Frontend have varied,
-realistic rows to build against with no API keys. Everything is labelled as demo data (`answer-key-demo`).
-No model runs and no submission text is read. Production never opens `answer_key/`."""
+realistic rows to build against with no API keys. The rows are labelled as demo data by their reviewer
+(`answer-key-demo`) only: their text reads as a review, so the analyst and the summaries treat them as one (a teacher
+test found the analyst telling the teacher every finding was "demo data, not a real review"). No model runs;
+submissions are read only to count their segments, so a finding's segment is one the excerpt tool can show.
+Production never opens `answer_key/`."""
 import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -12,9 +15,11 @@ from agentic.analytics.status import from_effective
 from agentic.config import Settings
 from agentic.coursedata import CourseDir, lms_assignment_id
 from agentic.llm.fake import FakeEmbedder
+from agentic.lms.coursedir_client import CourseDirLMSClient
 from agentic.models import Finding, FindingLink, Observation, ReviewResult, SubmissionRef, Verdict, Verification
 from agentic.results.reset import reset_reviews
 from agentic.results.seed import seed_course
+from agentic.review.v2.segment import segment as v2_segment
 from agentic.settings.base import effective, load_defs
 from agentic.standards import loader
 from agentic.standards.codes import concept_of
@@ -29,8 +34,8 @@ _CONFIDENCE = {1: 0.62, 2: 0.74, 3: 0.86}
 _LEVEL_NAME = {1: "Approaching", 2: "Developing", 3: "Beginning"}
 _OBSERVATION_LEVEL = {"essay": "paragraph", "paragraph": "paragraph", "short_answer": "answer",
                       "multiple_choice": "item"}
-# Demo reasons (no student text, at most 12 words with the "Demo data:" label), picked per assignment
-# so a skill flagged on several assignments reads differently on each.
+# Reasons (no student text, at most 12 words), picked per assignment so a skill flagged on several
+# assignments reads differently on each.
 _REASONS = {
     "W": ("Ideas need more supporting detail", "Paragraph drifts away from its main claim",
           "Transitions between ideas are missing or unclear", "Conclusion does not follow from the argument",
@@ -62,7 +67,13 @@ def _root_of(code: str, planted: set[str], families: dict[str, SkillFamily]) -> 
 def _reason(code: str, assignment_id: str, student: str) -> str:
     strand = code.split(".")[1]
     bank = _REASONS["R" if strand in ("RL", "RI", "R") else strand if strand in _REASONS else "W"]
-    return f"Demo data: {bank[_pick(assignment_id + code + student, len(bank))]}"
+    return bank[_pick(assignment_id + code + student, len(bank))]
+
+
+def _segment_counts(lms: CourseDirLMSClient, course_id: str, assignment_id: str) -> dict[str, int]:
+    """Student -> how many segments the review would cut their submission into. Only the count leaves here."""
+    assignment = lms.get_assignment(course_id, assignment_id)
+    return {sub.user_id: len(v2_segment(sub, assignment)[0]) for sub in lms.list_submissions(course_id, assignment_id)}
 
 
 def _deepen_roots(planted: dict[str, int], student: str, families: dict[str, SkillFamily]) -> dict[str, int]:
@@ -88,6 +99,7 @@ def demo_results(data_dir: Path, version: str, through_week: int, families: dict
     cd = CourseDir(data_dir, version)
     course = cd.course()
     course_id = dataset.course_id(version)
+    lms = CourseDirLMSClient(data_dir, version)
     for a in cd.assignments():
         own = _expected(data_dir, version, a.id)
         if a.week > through_week or not own:
@@ -95,13 +107,15 @@ def demo_results(data_dir: Path, version: str, through_week: int, families: dict
         twin = _expected(data_dir, course.twin, a.id) if course.twin else []
         evidenced = sorted(evidenced_standards(a, own, twin))
         submitted = {r.submission_id: r.submitted_at for r in cd.submissions(a.id)}
+        segments = _segment_counts(lms, course_id, lms_assignment_id(a.id, version))
         for row in own:
             planted = _deepen_roots({w.standard: w.level for w in row.weaknesses}, row.student_hash, families)
             shown = {c for c in evidenced if c in planted}
             verdicts, observations, findings, links = [], [], [], []
+            n = max(1, segments.get(row.student_hash, 1))
             for i, code in enumerate(sorted(shown)):
                 level = planted[code]
-                segment = i + 1  # one observation per segment, so each finding owns exactly its own evidence
+                segment = i % n + 1  # spread over the work's real segments, so the excerpt tool can show each one
                 support = SUPPORT[level]
                 choices = conditions.get(".".join(code.split(".")[1:4]), [])
                 verdicts.append(Verdict(standard_code=code, verdict="growth_area", support_level=support,
@@ -112,19 +126,19 @@ def demo_results(data_dir: Path, version: str, through_week: int, families: dict
                 findings.append(Finding(
                     standard_code=code, concept=concept_of(code), description="", paragraphs=[segment],
                     reasons=[reason], observation_count=1, severity=support, support_level=support,
-                    summary=f"Demo data, not a real review: {_LEVEL_NAME[level]} growth area on {a.title}.",
+                    summary=f"{_LEVEL_NAME[level]} growth area on {a.title}: {reason[0].lower()}{reason[1:]}.",
                     confidence=_CONFIDENCE[level], pattern="consistent" if level >= 2 else "occasional",
                     skill_state="missing" if level == 3 else "misapplied",
                     condition=choices[_pick(row.student_hash + code, len(choices))] if choices else None))
                 root = _root_of(code, shown, families)
                 if root:
                     links.append(FindingLink(finding_code=code, root_code=root,
-                                             rationale="Demo data: the same skill, traced to its lower-grade root."))
+                                             rationale="The same skill, traced to its lower-grade root."))
             for code in (c for c in evidenced if c not in shown):
                 strong = code in a.targets and a.type != "multiple_choice" and _pick(row.student_hash + code, 2) == 0
                 verdicts.append(Verdict(
                     standard_code=code, verdict="meets", reviewer=REVIEWER, notable_strength=strong,
-                    strength_note="Demo data: strong evidence on this standard." if strong else None))
+                    strength_note="Strong evidence on this standard." if strong else None))
             yield ReviewResult(
                 submission_ref=SubmissionRef(course_id=course_id, assignment_id=lms_assignment_id(a.id, version),
                                              user_id=row.student_hash, submission_id=row.submission_id, attempt=1,

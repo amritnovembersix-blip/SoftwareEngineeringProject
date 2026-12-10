@@ -7,7 +7,12 @@ to answer in their reply. Ask the teacher, once, how they want to shape those su
 - Grouped instructions: one per group of students who share a growth area, and one class-wide instruction for the
   students in no group (not_in_a_group).
 
-Call suggest_instruction_groups first. It puts each student in one group at most (a group can cover several codes
+Call suggest_instruction_groups first. Its no_summary_yet lists the students who have no summary of this assignment:
+no instruction can reach them, so leave them out of every group and list. If that is every student, tell the teacher
+in a sentence that no summaries exist for this assignment yet, so there is nothing to shape, save nothing, and call
+complete_step("student_instructions").
+
+The tool puts each student in one group at most (a group can cover several codes
 that the same students share). With the choices suggest, in a line each, a question for the class and one for each
 group (its students and, in plain words, the skill it shares). Each student gets one instruction per report, so never
 plan a second question for a student who is already in a group.

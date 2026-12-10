@@ -134,7 +134,7 @@ def register_analyst_routes(app: FastAPI, s: Settings, service_token: Callable, 
         """Streams one turn, then the pending confirmation and step changes. Releases the stack when done."""
         try:
             before = _steps(deps, classroom_id)
-            spoke = False
+            spoke = gap = False
             with agent.trace_scope(cfg):
                 for mode, data in graph.stream(payload, cfg, stream_mode=["messages", "updates"]):
                     if mode != "messages":
@@ -143,10 +143,12 @@ def register_analyst_routes(app: FastAPI, s: Settings, service_token: Callable, 
                     if "|" in (meta.get("checkpoint_ns") or "") or not isinstance(msg, (AIMessage, AIMessageChunk)):
                         continue  # a subagent's own calls, or a tool result
                     if msg.text:
-                        spoke = True
-                        yield _sse("text", {"delta": msg.text})
+                        # Text after a tool call is a new message: without a break it runs on from the last one.
+                        yield _sse("text", {"delta": ("\n\n" if gap else "") + msg.text})
+                        spoke, gap = True, False
                     for call in (getattr(msg, "tool_call_chunks", None) or msg.tool_calls or []):
                         if call.get("name"):
+                            gap = gap or spoke
                             yield _sse("tool", {"name": call["name"]})
             report = deps.store.get_open(classroom_id)
             if spoke and report is not None:
@@ -171,7 +173,8 @@ def register_analyst_routes(app: FastAPI, s: Settings, service_token: Callable, 
             locked(classroom_id, teacher_id, stack)
             report = deps.store.get_open(classroom_id)
             step = engine.current_step(deps.store, report) if report else None
-            cfg = agent.run_config(teacher_id, classroom_id, report, step.id if step else None)
+            cfg = agent.run_config(teacher_id, classroom_id, agent.thread_report(deps.store, classroom_id),
+                                   step.id if step else None)
             payload = start(deps, graph, cfg, report)
         except BaseException:
             stack.close()
@@ -207,7 +210,7 @@ def register_analyst_routes(app: FastAPI, s: Settings, service_token: Callable, 
         with ExitStack() as stack:
             deps, _ctx, graph = enter(classroom_id, teacher_id, stack)
             report = deps.store.get_open(classroom_id)
-            cfg = agent.run_config(teacher_id, classroom_id, report)
+            cfg = agent.run_config(teacher_id, classroom_id, agent.thread_report(deps.store, classroom_id))
             messages = []
             for m in graph.get_state(cfg).values.get("messages", []):
                 if isinstance(m, HumanMessage):

@@ -56,7 +56,7 @@ def chat_loop(ctx: AnalystContext, graph, read: Callable[[str], str], write: Cal
             before = _steps_line(ctx)
             report = store.get_open(cid)
             step = engine.current_step(store, report) if report else None
-            cfg = agent.run_config(ctx.teacher_id, cid, report, step.id if step else None)
+            cfg = agent.run_config(ctx.teacher_id, cid, agent.thread_report(store, cid), step.id if step else None)
             with agent.trace_scope(cfg):
                 out = graph.invoke(payload, cfg)
             last = out["messages"][-1] if out.get("messages") else None

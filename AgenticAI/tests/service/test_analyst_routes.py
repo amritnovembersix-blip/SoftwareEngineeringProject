@@ -186,3 +186,24 @@ def test_start_report_201_then_409():
     r = env.post("/classrooms/c1/analyst/reports", {"teacher_id": "t1", "assignment_id": "a1"})
     assert r.status_code == 201 and env.deps.store.get_open("c1").id.hex == r.json()["report_id"].replace("-", "")
     assert env.post("/classrooms/c1/analyst/reports", {"teacher_id": "t1", "assignment_id": "a1"}).status_code == 409
+
+
+def test_text_on_both_sides_of_a_tool_call_streams_as_two_paragraphs():
+    # A teacher test: "Let me look." and the answer after the tool call ran together in one line.
+    first = AIMessage(content="Let me look.", tool_calls=[{"name": "get_report_status", "args": {}, "id": "c1"}])
+    env = Env([first, AIMessage(content="Here it is.")])
+    text = "".join(d["delta"] for e, d in env.say("status?") if e == "text")
+    assert text == "Let me look.\n\nHere it is."
+
+
+def test_thread_after_a_close_shows_the_closed_reports_conversation():
+    # After the close the chat moved to an empty thread, and the analyst denied what it had just said.
+    env = Env([AIMessage(content="Correct the notes first?"), AIMessage(content="The notes on s0.")])
+    r = lifecycle.on_analysis(env.deps, "c1", T0)
+    env.say("about a1")
+    lifecycle.close_incomplete(env.deps, r.id, T0)
+    env.say("what notes?")
+    got = env.client.get("/classrooms/c1/analyst/thread", params={"teacher_id": "t1"}, headers=AUTH).json()
+    assert [m["text"] for m in got["messages"]] == [
+        "about a1", "Correct the notes first?", "what notes?", "The notes on s0."]
+    assert got["report"] is None  # no report is open

@@ -27,7 +27,7 @@ def _call(name, args, cid="call-1"):
 
 def _run(ctx, model, text="hi", saver=None):
     graph = agent.build_analyst(ctx, model, saver or InMemorySaver())
-    report = ctx.deps.store.get_open(ctx.classroom_id)
+    report = agent.thread_report(ctx.deps.store, ctx.classroom_id)
     cfg = agent.run_config(ctx.teacher_id, ctx.classroom_id, report)
     out = graph.invoke({"messages": [HumanMessage(text)]}, cfg)
     return graph, cfg, out
@@ -52,11 +52,26 @@ def test_each_report_starts_its_own_conversation(ctx):
     cfg = agent.run_config(ctx.teacher_id, ctx.classroom_id, r)
     assert cfg["configurable"]["thread_id"] == f"t1:c1:report:{r.id}"
     assert cfg["metadata"]["langfuse_session_id"] == "t1:c1"
-    model = ScriptedAgentModel(script=[AIMessage(content="a1 picture."), AIMessage(content="Free chat.")])
+    model = ScriptedAgentModel(script=[AIMessage(content="a1 picture."), AIMessage(content="Next report.")])
     _run(ctx, model, "about a1", saver)
     lifecycle.close_incomplete(ctx.deps, r.id, T0)
+    lifecycle.start_report(ctx.deps, "c1", "a1", T0)
     _run(ctx, model, "anything new?", saver)
     assert [m.text for m in model.seen[1] if isinstance(m, HumanMessage)] == ["anything new?"]
+
+
+def test_after_a_report_closes_the_chat_keeps_its_conversation(ctx):
+    # After a close the chat moved to the class thread, so the analyst denied what it had said minutes before
+    # ("I didn't say that") and found no notes. Until the next report opens, the closed report's thread goes on.
+    saver = InMemorySaver()
+    r = lifecycle.on_analysis(ctx.deps, "c1", T0)
+    model = ScriptedAgentModel(script=[AIMessage(content="Correct the notes first?"), AIMessage(content="Yes.")])
+    _run(ctx, model, "about a1", saver)
+    lifecycle.close_incomplete(ctx.deps, r.id, T0)
+    _run(ctx, model, "what notes?", saver)
+    assert [m.text for m in model.seen[1] if isinstance(m, HumanMessage)] == ["about a1", "what notes?"]
+    text = _system(model, 1)
+    assert "No open report" in text and str(r.id) in text  # it knows the report closed and how to read it
 
 
 def test_system_prompt_reads_earlier_reports_and_never_waits_on_offline_work(ctx):
@@ -185,3 +200,55 @@ def test_langfuse_trace_appears(ctx):
             return
         time.sleep(1)
     pytest.fail(f"no trace for session {session} ({os.environ.get('LANGFUSE_HOST', s.langfuse_host)})")
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.split())  # the prompt files wrap lines
+
+
+def test_system_prompt_looks_up_ids_and_standards_itself(ctx):
+    # A teacher test: "if you give me the previous assignment's ID", and 4.L.1.A.c explained from Common Core.
+    text = _flat(ctx.deps.cfg.system_prompt)
+    assert "never ask the teacher for an id" in text and "list_assignments" in text
+    assert "describe_standards" in text and "never from memory" in text
+    assert "get_class_findings" in text
+
+
+def test_system_prompt_is_honest_about_segments_and_cut_off_excerpts(ctx):
+    # It called a cut-off excerpt "clean", and pointed at a sentence when findings only name a segment.
+    text = _flat(ctx.deps.cfg.system_prompt)
+    assert "never to one sentence in it" in text
+    assert "never call it clean" in text
+
+
+def _step_prompt(ctx, step_id):
+    return _flat(next(s.prompt_text for s in ctx.deps.cfg.steps if s.id == step_id))
+
+
+def test_student_review_asks_plainly_and_stays_on_the_student(ctx):
+    # "Do you want to discuss 19b1d6b3 with these notes, or skip them?" "yes lets discuss" -> it moved on.
+    text = _step_prompt(ctx, "student_review")
+    assert "never ask whether to discuss or skip" in text
+    assert "Stay on that student" in text
+
+
+def test_failed_saves_are_reported_before_close(ctx):
+    # Every instruction save skipped ("no summary yet"), and the analyst asked to close without saying so.
+    assert "no_summary_yet" in _step_prompt(ctx, "student_instructions")
+    assert "skipped or failed" in _step_prompt(ctx, "close_out")
+
+
+def test_system_prompt_formats_replies_with_headings_and_nested_lists(ctx):
+    # A teacher test: "Class overview: ..." came as a plain line, and the growth areas under "Most shared growth
+    # areas:" came out as bullets beside it instead of under it.
+    text = _flat(ctx.deps.cfg.system_prompt)
+    assert "### " in text and "#### " in text
+    assert "indented two spaces" in text
+    assert "never a bullet" in text
+
+
+def test_overview_reports_unusual_items_only_when_there_are_some(ctx):
+    # A teacher test asked why there was a bullet for "no suspected injection flags".
+    text = _step_prompt(ctx, "overview")
+    assert "only when there is one" in text
+    assert "leave out" in text.lower()

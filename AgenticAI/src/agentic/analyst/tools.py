@@ -26,9 +26,10 @@ from agentic.summaries.safety import body_of, citations_of, wrap_untrusted
 from agentic.summaries.student import OVERRULED
 from agentic.tuning import load_prompt
 
-READ_TOOLS = ("get_class_assignment_overview", "list_students", "get_student_overview", "get_assignment_summaries",
-              "get_findings", "get_trends", "get_student_comments", "list_past_reports", "get_report",
-              "get_submission_excerpt", "suggest_instruction_groups")
+READ_TOOLS = ("list_assignments", "get_class_assignment_overview", "list_students", "get_student_overview",
+              "get_assignment_summaries", "get_findings", "get_class_findings", "describe_standards", "get_trends",
+              "get_student_comments", "list_past_reports", "get_report", "get_submission_excerpt",
+              "suggest_instruction_groups")
 REPORT_TOOLS = ("get_report_status", "complete_step", "mark_student", "log_question", "resolve_question",
                 "draft_overview")
 WRITE_TOOLS = ("save_teacher_comment", "record_finding_response", "save_student_instructions", "save_overviews",
@@ -88,6 +89,11 @@ def build_tools(ctx: AnalystContext) -> list[BaseTool]:
         return assignment_id, None
 
     # --- read ---
+    def list_assignments() -> dict:
+        """The class's assignments, latest due first, with their ids (for any tool's assignment_id) and how many
+        students were reviewed. Look ids up here; the teacher never sees them."""
+        return {"assignments": d.data.assignments(cid)}
+
     def get_class_assignment_overview(assignment_id: str | None = None) -> dict:
         """The class picture for one reviewed assignment (default: the open report's): how many were reviewed and
         the most common growth areas."""
@@ -127,6 +133,29 @@ def build_tools(ctx: AnalystContext) -> list[BaseTool]:
             return e
         aid, e = pick_assignment(assignment_id)
         return e or {"assignment_id": aid, "findings": d.data.findings(cid, student_id, aid)}
+
+    def get_class_findings(code: str, assignment_id: str | None = None) -> dict:
+        """Every student's findings on one standard or a group of them, for an assignment (default: the open
+        report's): code is a full code ("9-10.W.1.A") or its leading parts ("9-10.W.1": every standard under it).
+        Each finding has its confidence, segments and the review's short reasons, for comparing students."""
+        aid, e = pick_assignment(assignment_id)
+        if e:
+            return e
+        prefix = code.strip().rstrip(".")
+        hits = []
+        for row in d.data.students(cid):
+            found = [f for f in d.data.findings(cid, row["student_id"], aid)
+                     if f["code"] == prefix or f["code"].startswith(prefix + ".")]
+            if found:
+                hits.append({"student_id": row["student_id"], "findings": found})
+        return {"assignment_id": aid, "count": len(hits), "students": hits,
+                "descriptions": d.data.describe(sorted({f["code"] for h in hits for f in h["findings"]}))}
+
+    def describe_standards(codes: list[str]) -> dict:
+        """What standard codes mean, from the Missouri Learning Standards SASS reviews against. Explain a code only
+        from this, never from memory or another framework."""
+        found = d.data.describe(codes)
+        return {"standards": found, "unknown": [c for c in codes if c not in found]}
 
     def get_trends(student_id: str | None = None) -> dict:
         """Concept trends from the latest class analysis, for one student or the whole class."""
@@ -183,8 +212,12 @@ def build_tools(ctx: AnalystContext) -> list[BaseTool]:
         words = segments[segment - 1].split()
         cap = d.cfg.excerpt_max_words
         text = " ".join(words[:cap] + (["…"] if len(words) > cap else []))
-        return {"segment": segment, "of": len(segments), "truncated": len(words) > cap,
-                "excerpt": wrap_untrusted("student_submission", text)}
+        out = {"segment": segment, "of": len(segments), "truncated": len(words) > cap,
+               "excerpt": wrap_untrusted("student_submission", text)}
+        if len(words) > cap:
+            out["note"] = (f"only the first {cap} of {len(words)} words; the rest is not shown, so never say the "
+                           "segment has or lacks something on the strength of this excerpt")
+        return out
 
     # --- report ---
     def get_report_status() -> dict:
@@ -258,7 +291,8 @@ def build_tools(ctx: AnalystContext) -> list[BaseTool]:
         """Groups for student summary instructions, one group per student: students who share a finding on the
         assignment (default: the open report's) at the flag confidence or above, leaving out findings the teacher
         overruled. Codes shared by exactly the same students are one group; a student who shares several is put
-        in the group of their strongest finding. not_in_a_group: the rest of the class (for a class-wide one)."""
+        in the group of their strongest finding. not_in_a_group: the rest of the class (for a class-wide one).
+        no_summary_yet: students with no summary of this assignment, whom no instruction can reach."""
         aid, e = pick_assignment(assignment_id)
         if e:
             return e
@@ -290,7 +324,9 @@ def build_tools(ctx: AnalystContext) -> list[BaseTool]:
         meanings = d.data.describe(sorted({c for codes, _ in groups for c in codes}))
         head = d.data.class_assignment_overview(cid, aid)
         grouped = {s for _, members in groups for s in members}
+        summarized = {row.student_id for row in d.summaries.teacher_summaries_for_assignment(cid, aid)}
         return {"assignment_id": aid, "title": head.get("title"), "submission_type": head.get("submission_type"),
+                "no_summary_yet": [s for s in sorted(roster) if s not in summarized],
                 "students": sorted(conf),
                 "groups": [{"codes": codes, "descriptions": [meanings.get(c) for c in codes], "students": members}
                            for codes, members in sorted(groups, key=lambda g: (-len(g[1]), g[0]))],
@@ -398,8 +434,8 @@ def build_tools(ctx: AnalystContext) -> list[BaseTool]:
         close_complete(d, r.id, ctx.now())
         return {"ok": True, **APPROVED}
 
-    fns = [get_class_assignment_overview, list_students, get_student_overview, get_assignment_summaries, get_findings,
-           get_trends, get_student_comments, list_past_reports, get_report, get_submission_excerpt,
+    fns = [list_assignments, get_class_assignment_overview, list_students, get_student_overview,
+           get_assignment_summaries, get_findings, get_class_findings, describe_standards, get_trends, get_student_comments, list_past_reports, get_report, get_submission_excerpt,
            suggest_instruction_groups,
            get_report_status, complete_step, mark_student, log_question, resolve_question, draft_overview,
            save_teacher_comment, record_finding_response, save_student_instructions, save_overviews,
