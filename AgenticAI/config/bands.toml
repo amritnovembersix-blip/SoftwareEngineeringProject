@@ -157,7 +157,7 @@ reasoning = "high"
 # Reviewer fixes: per_standard.v6 and progression.v6 (v5: support levels defined, R6; a failed step names its lines, R1;
 # v6: each standard shows its concept and full text, and the kind of work, R2);
 # conditions.v3 (R5). R3 (one 3-5 language reviewer, lowest grade first) was tried and undone after it lost grade 5
-# language recall (docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md).
+# language recall (agentic_lab/docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md).
 # arbiter.v2 + arbiter_cross_grade (2026-11-28): one grade 3-5 problem filed at several grades is merged, highest
 # grade kept (docs/superpowers/specs/2026-11-28-one-finding-per-problem-design.md).
 [profiles.supervised]

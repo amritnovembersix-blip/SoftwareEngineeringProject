@@ -92,14 +92,22 @@ def _evaluate_course(args: argparse.Namespace) -> int:
             return _err(f"--baseline-log: no such file {args.baseline_log}")
         CourseDir(s.data_dir, args.course).course()
         print(f"Flag log (spot-check any time with `spot-check`): {log.path}", flush=True)
+        if args.saved_db and (args.persist or args.repeat):
+            return _err("--saved-db scores saved reviews (DATABASE_URL_LOCAL); it cannot be combined with --persist or --repeat")
         writer = wiring.build_results_writer(s) if args.persist else None
         save = (lambda res: writer.save(res, trigger="manual")) if writer else None
+        extra = {}
+        if args.saved_db:  # score what's already saved; no model is called
+            from agentic_lab.saved_reviews import saved_review_fn
+            extra["review_fn"] = saved_review_fn(s.database_url_local)
         try:
             report = eval_v2.evaluate_course(s, args.course, args.through_week, options, repeat=args.repeat or 1,
                                              students=args.students, max_usd=args.max_usd, flag_log=log, persist=save,
-                                             baseline_log=Path(args.baseline_log) if args.baseline_log else None)
+                                             baseline_log=Path(args.baseline_log) if args.baseline_log else None,
+                                             **extra)
         finally:
             getattr(writer, "close", lambda: None)()
+            getattr(extra.get("review_fn"), "close", lambda: None)()
         json_path, md_path = eval_v2.write_reports(report, s.reports_dir)
     except (LookupError, ValueError, FileNotFoundError) as err:
         return _err(str(err))
@@ -517,6 +525,9 @@ def main(argv: list[str] | None = None) -> int:
                     help="with --course: also save each submission's first review to Postgres (for analyze); "
                          "seed the classrooms first")
     ev.add_argument("--repeat", type=int, help="with --course: runs per submission, for run-to-run agreement")
+    ev.add_argument("--saved-db", action="store_true",
+                    help="with --course: score the reviews already saved in DATABASE_URL_LOCAL instead of running the "
+                         "reviewer (no model calls; no By stage rows, since the trace isn't saved)")
     ev.add_argument("--no-planner", action="store_true", help="with --course --profile supervised: skip the planner")
     ev.add_argument("--no-critic", action="store_true", help="with --course --profile supervised: skip the critic")
     ev.add_argument("--no-arbiter", action="store_true", help="with --course --profile supervised: skip the arbiter")

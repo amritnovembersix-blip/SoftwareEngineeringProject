@@ -84,7 +84,7 @@ fetch -> route by type -> multiple choice -> mc_lookup (no LLM) ----------------
 `graded`'s in these ways:
 - The grade 3-5 language reviewers stay one per grade. A single `3-5-language` reviewer that filed each error under
   its lowest grade (`per_standard.v4`) was tried and undone: it lost grade 5 language recall
-  (`docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md`).
+  (`agentic_lab/docs/evaluations/2026-11-18-reviewer-fixes-phase1-2.00-control-wk3.md`).
 - `progression.v5`+: a failed grade 6+ step lists the lines it falls short of (`short_of`); only those become growth
   areas, the other lines at that step meet. A reply with no valid `short_of` flags every line (drop `no_short_of`).
 - Both prompts define the support levels (approaching: one slip; developing: a repeated pattern; beginning: mostly
