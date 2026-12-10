@@ -2,5 +2,5 @@ AgenticLab/ is synced from the agentic lab repo; edit it there, not here.
 
 Lab repo:   GrouchoLarks/csci-5030-project
 Lab folder: agentic_lab/  (paths in its docs say agentic_lab/; here it is AgenticLab/)
-Commit:     56e9f46 (HEAD)
-Exported:   2026-12-09 23:58 UTC
+Commit:     030c763 (data/summary-backfill-snapshot-2026-12-09)
+Exported:   2026-12-10 01:08 UTC
