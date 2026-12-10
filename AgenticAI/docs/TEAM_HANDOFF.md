@@ -92,6 +92,42 @@ Same auth as before. Unchanged: `/sweeps`, `/runs/{id}`, `/events/submission-gra
 | `POST /trend-analyses` | Body `{"scope": "classroom", "course_id": "classroom_2.00-control"}` (or `"scope": "student"` with `user_id`; optional `as_of`). Returns 202 with a `run_id`; poll `GET /runs/{id}`. By default it counts everything reviewed so far. Analyses also run automatically after real reviews |
 | `GET /settings`, `PUT /settings/{key}`, `GET /settings/{key}/history` | Teacher/admin settings, e.g. `attention_hits`, `secure_hits`, `mc_finding_min_picks`. `PUT` takes `{"value": ..., "changed_by": ...}`. For a settings page |
 
+## AI summaries and the class analyst (new)
+
+New tables come from migrations **V9–V12** (Flyway runs them; V12 is the one for this feature). Rows are append-only:
+a new version is a new row, so read the newest.
+
+| Read | For | Key columns |
+|---|---|---|
+| `assignment_summary` | A short AI summary of one reviewed submission | `audience` (`teacher` or `student`), `body`, `citations` (standard codes), `released_at` (student rows: visible to the student from then; null = not yet) |
+| `student_overview` | Where a student stands across assignments, for the teacher | `body`, `source` (`auto`, `teacher_reviewed`, `not_reviewed`), `created_at` |
+| `summary_comment` | Comments on a summary or overview | `target_type`, `target_id`, `author_role` (`teacher` or `student`), `body`, `for_student`, `via` |
+| `class_report` | One analyst report per class assignment | `assignment_id`, `status` (`open`, `closed`, `incomplete`), `opened_at`, `closed_at` |
+| `report_student`, `analyst_question` | The students a report walks through, and its open questions | `list`, `status`, `note`; `question`, `status` |
+
+- **Students see only released rows** of their own `assignment_summary` (`audience = 'student'`, `released_at` set),
+  never the teacher rows or overviews. Summaries and overviews may quote a few words of student work.
+- **Your writes:** a comment typed in the UI is a `summary_comment` row with `via = 'ui'` (a student's own comment
+  on their released summary: `author_role = 'student'`; a teacher's instruction for the student summary:
+  `for_student = true`).
+- **The analyst is a chat.** The teacher talks to it through these endpoints; anything it saves waits for the
+  teacher to approve it first.
+
+| Endpoint | What |
+|---|---|
+| `POST /classrooms/{id}/analyst/reports` | Start a class report on an assignment (the "Review class" flow) |
+| `POST /classrooms/{id}/analyst/messages` | Send the teacher's message; the reply may include a write waiting for approval |
+| `POST /classrooms/{id}/analyst/confirmations/{confirmation_id}` | Approve, edit or reject that write |
+| `GET /classrooms/{id}/analyst/thread` | The open report's conversation, the report and any write waiting for approval |
+
+Exact request and response shapes are in the lab repo's `contracts/agentic-api.yaml` (`GrouchoLarks/csci-5030-project`),
+and at `http://localhost:8000/docs` while the service runs.
+
+**Data:** `fill-demo` makes no summaries, overviews or reports. They come from real reviews and `analyze`, so they
+need a model: set `LLM_PROVIDER`, `LLM_MODEL` and `LLM_API_KEY` in `AgenticAI/.env` (`ANALYST_MODEL` picks the
+analyst's model; blank uses `LLM_MODEL`). With `FAKE_LLM=1` the endpoints answer, but the analyst only replies
+"ok": no tools and no approvals. Use a real key to try the full flow.
+
 ## Real reviews (only when you need them)
 
 **"Review class" now runs the v2 review.** The default profile `graded` makes about 9 model calls per written
@@ -102,7 +138,7 @@ submission, which uses up a free tier quickly. Options in `AgenticAI/.env`:
 | `FAKE_LLM=1` | No key, no cost, identical placeholder answers. For day-to-day work |
 | `BANDS_PROFILE=lean` | About 2–3 calls per submission, for real runs on free keys |
 | `REVIEW_PIPELINE=mvp` | The old behavior |
-| `LMS_SOURCE=coursedir` | Lets the service serve the new 2.00 classrooms; the default `jsonl` serves `classroom_1.01` |
+| `LMS_SOURCE` | Default `auto`: one service serves the 2.00 English 9 classrooms (course folders) and `classroom_1.01` (legacy files), so **Review class** works on both. `jsonl` or `coursedir` forces one |
 
 Loading the v2 standards replaces the `standard` table, which findings reference. If `load-standards` fails on an
 existing database, run `python -m agentic reset-reviews --classroom 1.01` first.

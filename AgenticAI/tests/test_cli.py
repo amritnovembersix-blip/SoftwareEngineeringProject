@@ -439,6 +439,8 @@ def analyze_env(monkeypatch):
     writer = InMemoryAnalyticsWriter()
     monkeypatch.setattr(wiring, "build_analytics_reader", lambda s: reader)
     monkeypatch.setattr(wiring, "build_analytics_writer", lambda s: writer)
+    writer.after = []
+    monkeypatch.setattr(wiring, "after_analysis", lambda s, cid: writer.after.append(cid) or {"overviews": 2})
     return writer
 
 
@@ -502,3 +504,82 @@ def test_analyze_failure_prints_the_class_name_only(analyze_env, monkeypatch, ca
     assert main(["analyze", "--classroom", "1.01", "--no-save"]) == 1
     err = capsys.readouterr().err
     assert "RuntimeError" in err and "secret" not in err
+
+
+def test_main_configures_tracing_with_a_session_and_flushes(cli_env, monkeypatch):
+    from agentic import tracing
+
+    calls = []
+    monkeypatch.setattr(tracing, "configure", lambda s, session_id=None, client=None: calls.append(session_id))
+    monkeypatch.setattr(tracing, "flush", lambda: calls.append("flush"))
+    assert main(["review", "aaaa"]) == 0
+    assert len(calls) == 2 and calls[0].startswith("agentic-review-") and calls[1] == "flush"
+
+
+def test_analyze_runs_the_after_analysis_step(analyze_env, capsys):
+    assert main(["analyze", "--classroom", "1.01", "--as-of", "2026-12-31"]) == 0
+    assert analyze_env.after == ["c1"] and "Overviews written: 2" in capsys.readouterr().out
+
+
+def test_analyze_no_save_and_one_student_skip_the_after_analysis_step(analyze_env, capsys):
+    assert main(["analyze", "--classroom", "1.01", "--as-of", "2026-12-31", "--no-save"]) == 0
+    assert main(["analyze", "--classroom", "1.01", "--student", "aaaa1111"]) == 0
+    assert analyze_env.after == []
+
+
+def test_write_overviews_command(analyze_env, capsys):
+    assert main(["write-overviews", "--classroom", "1.01"]) == 0
+    assert analyze_env.after == ["c1"] and "Overviews written: 2" in capsys.readouterr().out
+    assert main(["write-overviews", "--classroom", "9.99"]) == 2  # unknown classroom, like analyze
+
+
+@pytest.fixture
+def analyst_env(monkeypatch):
+    """The analyst CLI on memory stores and a scripted model."""
+    from contextlib import contextmanager
+
+    from analyst.conftest import FakeLMS
+    from langchain_core.messages import AIMessage
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    from agentic import wiring
+    from agentic.analyst import lifecycle
+    from agentic.analyst.config import load_analyst_config
+    from agentic.analyst.data import MemoryClassData
+    from agentic.analyst.report import MemoryReportStore
+    from agentic.config import Settings
+    from agentic.llm.agent_model import ScriptedAgentModel
+    from agentic.llm.fake import FakeChatModel
+    from agentic.summaries.overview import load_summary_config
+    from agentic.summaries.store import MemorySummaryStore
+
+    monkeypatch.setenv("FAKE_LLM", "1")
+    s = Settings(fake_llm=True)
+    data = MemoryClassData(teachers={"c1": "t1"}, enrolled_ids={"c1": ["s0"]})
+    deps = lifecycle.Deps(store=MemoryReportStore(), summaries=MemorySummaryStore(), data=data,
+                          chat=FakeChatModel({}), cfg=load_analyst_config(s.config_dir, s.prompts_dir),
+                          summary_cfg=load_summary_config(s.config_dir), prompts_dir=s.prompts_dir)
+    model = ScriptedAgentModel(script=[AIMessage(content="Hello from the analyst.")])
+
+    @contextmanager
+    def session(_s, classroom_id):
+        assert classroom_id == "c1"
+        yield deps, FakeLMS(), InMemorySaver(), model
+
+    monkeypatch.setattr(wiring, "analyst_session", session)
+    monkeypatch.setattr(wiring, "build_analytics_reader",
+                        lambda s: InMemoryResultsReader([], [], {"c1"}, courses={"classroom_1.01": "c1"}))
+    return deps, model
+
+
+def test_analyst_cli_one_turn(analyst_env, monkeypatch, capsys):
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO("hi\n"))
+    assert main(["analyst", "--classroom", "1.01"]) == 0
+    out = capsys.readouterr().out
+    assert "Hello from the analyst." in out and "No open report" in out
+
+
+def test_analyst_cli_unknown_classroom(analyst_env):
+    assert main(["analyst", "--classroom", "9.99"]) == 2

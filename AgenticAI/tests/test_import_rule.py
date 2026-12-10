@@ -8,6 +8,7 @@ FORBIDDEN = (
     "psycopg",
     "google",
     "httpx",
+    "langfuse",  # only agentic.tracing imports it
     "agentic.llm.gemini",
     "agentic.llm.fake",
     "agentic.decisions.jev",

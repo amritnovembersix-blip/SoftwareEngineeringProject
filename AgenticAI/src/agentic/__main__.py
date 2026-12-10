@@ -9,7 +9,7 @@ from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from agentic import dataset, reports, wiring
+from agentic import dataset, reports, tracing, wiring
 from agentic.analytics.run import UnknownClassroom, analyze_classroom, analyze_student, everything_reviewed
 from agentic.analytics.status import from_effective
 from agentic.config import Settings
@@ -244,7 +244,7 @@ def _seed_demo(args: argparse.Namespace) -> int:
     version = args.classroom or s.classroom
     try:
         conn = wiring.connect(s)
-        counts = seed_course(conn, s.data_dir, version) if s.lms_source == "coursedir" else None
+        counts = seed_course(conn, s.data_dir, version) if wiring.lms_source_for(s, version) == "coursedir" else None
         count = None if counts else seed_demo(conn, s.data_dir, version)
     except Exception as err:  # noqa: BLE001 - print class only, never the message
         print(f"seed-demo failed: {type(err).__name__}", file=sys.stderr)
@@ -359,6 +359,59 @@ def _analyze(args: argparse.Namespace) -> int:
             if close:
                 close()
     print(_analysis_summary(args.classroom, as_of, bool(args.student), out))
+    if not args.no_save and not args.student:
+        _after_analysis(s, classroom_id)
+    return 0
+
+
+def _after_analysis(s: Settings, classroom_id: str) -> None:
+    """AI overviews after a saved class analysis. A failure is reported, never fatal to the analysis."""
+    try:
+        counts = wiring.after_analysis(s, classroom_id)
+    except Exception as err:  # noqa: BLE001 - print class only, never the message
+        print(f"overviews failed: {type(err).__name__}", file=sys.stderr)
+        return
+    print(f"Overviews written: {counts.get('overviews', 0)}")
+    if counts.get("report_open"):
+        print("Class report open for the analyst")
+
+
+def _classroom_id(s: Settings, classroom: str) -> str | None:
+    reader = wiring.build_analytics_reader(s)
+    try:
+        return reader.classroom_for_course(dataset.course_id(classroom))
+    finally:
+        close = getattr(reader, "close", None)
+        if close:
+            close()
+
+
+def _write_overviews(args: argparse.Namespace) -> int:
+    s = Settings.load()
+    classroom_id = _classroom_id(s, args.classroom)
+    if classroom_id is None:
+        return _err(f"unknown classroom {args.classroom!r}")
+    _after_analysis(s, classroom_id)
+    return 0
+
+
+def _analyst(args: argparse.Namespace) -> int:
+    from datetime import timezone
+
+    from agentic.analyst import agent
+    from agentic.analyst.repl import chat_loop
+    from agentic.analyst.tools import AnalystContext
+
+    s = Settings.load()
+    classroom_id = _classroom_id(s, args.classroom)
+    if classroom_id is None:
+        return _err(f"unknown classroom {args.classroom!r}")
+    tracing.configure(s)
+    with wiring.analyst_session(s, classroom_id) as (deps, lms, saver, model):
+        teacher = args.teacher or deps.data.teacher_of(classroom_id)
+        ctx = AnalystContext(classroom_id=classroom_id, teacher_id=teacher, deps=deps, lms=lms)
+        chat_loop(ctx, agent.build_analyst(ctx, model, saver), input, print, lambda: datetime.now(timezone.utc))
+    tracing.flush()
     return 0
 
 
@@ -415,12 +468,23 @@ def main(argv: list[str] | None = None) -> int:
     an.add_argument("--as-of", metavar="YYYY-MM-DD", help="end of that day, America/Chicago (default: everything reviewed so far)")
     an.add_argument("--no-save", action="store_true", help="print only; write no snapshot rows")
     an.set_defaults(func=_analyze)
+    wo = sub.add_parser("write-overviews", help="AI student overviews for a classroom from saved summaries (backfill)")
+    wo.add_argument("--classroom", required=True, help="classroom version, e.g. 2.00-control")
+    wo.set_defaults(func=_write_overviews)
+    ch = sub.add_parser("analyst", help="chat with a classroom's analyst in the terminal (local testing)")
+    ch.add_argument("--classroom", required=True, help="classroom version, e.g. 2.00-control")
+    ch.add_argument("--teacher", help="teacher id (default: the class's teacher)")
+    ch.set_defaults(func=_analyst)
     sv = sub.add_parser("serve", help="run the HTTP service (contracts/agentic-api.yaml)")
     sv.add_argument("--host", default="127.0.0.1")
     sv.add_argument("--port", type=int, default=8000)
     sv.set_defaults(func=_serve)
     args = p.parse_args(argv)
-    return args.func(args)
+    tracing.configure(Settings.load(), session_id=tracing.session_name("agentic", args.command))
+    try:
+        return args.func(args)
+    finally:
+        tracing.flush()  # send buffered traces, even when the command failed
 
 
 if __name__ == "__main__":

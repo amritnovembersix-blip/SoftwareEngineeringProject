@@ -1,6 +1,7 @@
 """Lab only: the intervention study. Did the intervention classroom's students improve on the intervention's
 skill families more than their control twins did? Reads verdict rows through a ResultsReader (answer-key
-results or Postgres) and, for comparison, the planted effect from the answer key's trajectory.
+results or Postgres) and, for comparison, the planted effect: the trajectory's faults each submission was
+written with (`key_codes`, so only what its assignment type can show).
 Everything reported is a code, a count or a short student hash; never student text."""
 import json
 import statistics
@@ -12,10 +13,13 @@ from zoneinfo import ZoneInfo
 
 from agentic.analytics.base import ResultsReader
 from agentic.analytics.timeline import build_timeline, concept_code
-from agentic.coursedata import CourseDir
+from agentic.coursedata import CourseDir, due_at
 from agentic.dataset import read_rows
+from agentic.standards.visibility import load_visibility
 
 from agentic_lab.answer_key import StudentKey, TrajectoryRow, answer_key_path
+from agentic_lab.standards_v2 import REVIEWABILITY_CSV
+from agentic_lab.synth.evidence import key_codes
 
 _CENTRAL = ZoneInfo("America/Chicago")
 _END = datetime(2100, 1, 1, tzinfo=timezone.utc)
@@ -87,14 +91,26 @@ def _change(points: list[tuple[datetime, int, int]], week: int) -> float | None:
 
 def _arm(data_dir: Path, version: str, reader: ResultsReader, concepts: set[str]):
     """One course's measured points (from the reader's verdicts), planted points (the same grid, with the
-    level the answer key's trajectory has for that student, week and concept) and answer-key student rows."""
-    course = CourseDir(data_dir, version).course()
+    highest level, per concept, of the trajectory faults that student's submission due then was written with)
+    and answer-key student rows. Since the visibility record (2026-11-27) a submission is written only with the
+    faults its assignment type can show, so the plan is filtered the way the key writer filters it."""
+    cd = CourseDir(data_dir, version)
+    course = cd.course()
     key = answer_key_path(data_dir, version)
     keys = {k.student_hash: k for k in read_rows(key / "students.jsonl", StudentKey)}
-    levels: dict[tuple[str, int, str], int] = {}
+    trajectory: dict[tuple[str, int], dict[str, int]] = {}
     for t in read_rows(key / "trajectory.jsonl", TrajectoryRow):
-        k = (t.student_hash, t.week, concept_code(t.standard))
-        levels[k] = max(levels.get(k, 0), t.level)
+        trajectory.setdefault((t.student_hash, t.week), {})[t.standard] = t.level
+    vis = load_visibility(REVIEWABILITY_CSV)
+    strands = {m.id: m.strand for m in cd.curriculum().modules}
+    levels: dict[tuple[str, datetime, str], int] = {}  # (student, due_at, concept) -> planted level
+    for a in cd.assignments():
+        due = due_at(course.start_date, a.due_offset)
+        for row in cd.submissions(a.id):
+            written = key_codes(a, strands[a.module], trajectory.get((row.student_hash, a.week), {}), vis=vis)
+            for code, lv in written.items():
+                k = (row.student_hash, due, concept_code(code))
+                levels[k] = max(levels.get(k, 0), lv)
     measured: Points = {}
     planted: Points = {}
     for (student, concept), pts in sorted(build_timeline(reader.verdict_rows(course.id, _END)).items()):
@@ -102,7 +118,7 @@ def _arm(data_dir: Path, version: str, reader: ResultsReader, concepts: set[str]
             for p in pts:
                 w = _week(p.due_at, course.start_date)
                 measured.setdefault(student, []).append((p.due_at, w, p.level))
-                planted.setdefault(student, []).append((p.due_at, w, levels.get((student, w, concept), 0)))
+                planted.setdefault(student, []).append((p.due_at, w, levels.get((student, p.due_at, concept), 0)))
     return measured, planted, keys
 
 

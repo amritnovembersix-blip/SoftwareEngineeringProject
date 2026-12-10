@@ -14,6 +14,7 @@ from psycopg.types.json import Jsonb
 from agentic.models import ReviewResult
 from agentic.results.base import SaveOutcome
 from agentic.standards.codes import concept_of
+from agentic.summaries.safety import body_of, citations_of
 
 CHUNKER_VERSION = "mvp-whole-essay-1"
 CHUNKER_VERSION_V2 = "v2-segments-1"  # review.v2.segment: paragraphs of an essay, one segment per answer
@@ -173,6 +174,15 @@ class PostgresResultsWriter:
                 raise LookupError("link names a standard with no finding")
             c.execute("INSERT INTO finding_link (finding_id, root_finding_id, rationale) VALUES (%s, %s, %s)",
                       (fid, root, link.rationale))
+        draft = result.assignment_summary
+        if draft is not None:  # the teacher's AI summary of this submission (spec 2026-12-03)
+            c.execute(
+                "INSERT INTO assignment_summary (submission_id, student_id, classroom_id, assignment_id, audience, "
+                "body, citations, injection_suspected, injection_segment, prompt_version, model) "
+                "SELECT s.id, s.student_id, a.classroom_id, s.assignment_id, 'teacher', %s, %s, %s, %s, %s, %s "
+                "FROM submission s JOIN assignment a ON a.id = s.assignment_id WHERE s.id = %s",
+                (body_of(draft), Jsonb(citations_of(draft)), draft.injection_suspected, draft.injection_segment,
+                 result.prompt_versions.get("summary", "unknown"), result.models.get("summary"), sid))
         # `models` comes from result.models (the model ids actually used), never from the trace.
         c.execute("UPDATE submission SET pipeline = 'v2', submission_type = %s, models = %s, prompt_versions = %s, "
                   "usage = %s, settings_hash = %s, tuning_hash = %s WHERE id = %s",

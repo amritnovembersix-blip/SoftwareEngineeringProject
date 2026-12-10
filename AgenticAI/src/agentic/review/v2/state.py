@@ -38,5 +38,6 @@ class ReviewStateV2(TypedDict, total=False):
     verification: Verification
     llm_calls: int
     trace: dict
+    assignment_summary: object  # SummaryDraft | None: the teacher's AI summary of this submission
     dropped: Annotated[list[Dropped], operator.add]
     timings: Annotated[dict[str, float], merge_dicts]

@@ -1,0 +1,104 @@
+# Personas for `python -m agentic_lab analyst-sim`. Synthetic; no real people.
+# Growth areas and strengths come from the course answer key, not from here.
+
+[teacher]
+persona = "A ninth-grade ELA teacher, eight years in, short on time; wants the gist and a next step for each student."
+plans = "Reteaches claims and evidence in a small group on Fridays; conferences one on one with students whose growth areas persist for three assignments. For student summaries, prefers grouped instructions: each student answers one question in their reply, their group's if they share a growth area with others, else one class-wide question."
+approves = "Approves saves and the close when they match what was just discussed; rejects wording that blames the student. A thin class picture is no reason to keep a report open."
+
+# One table per student hash prefix. engagement_note is optional; it shapes the student's comments.
+# The 2.00-control personas follow each student's answer-key profile (answer_key/students.jsonl) and the growth
+# areas planted in module rl (a01-a10): the persona explains the work, the review finds the growth areas.
+[student.default]
+persona = "A ninth grader who reads a lot outside class but rushes written work."
+engagement_note = "bored by the story in this unit"
+
+# p01 "On track": no planted growth areas.
+[student.916e13a4]
+persona = "A conscientious ninth grader who plans before writing and backs every claim with a quote; quietly confident."
+engagement_note = "wants a harder challenge and asks what to work on next"
+
+# p02 "Strong reader, weak conventions": agreement and sentence-boundary faults (3-5.L), every writing task.
+[student.cdfd2232]
+persona = "A ninth grader who loves the stories and talks about them well, but writes in long run-on sentences and doesn't proofread."
+engagement_note = "thinks grammar matters less than ideas"
+
+# p03 "Fluent writer, shallow analysis": evidence (9-10.RL.1.A, 8.RL.1.A) and theme (9-10.RL.1.D).
+[student.5660cf80]
+persona = "A ninth grader who writes smoothly and quickly, but retells the plot instead of explaining what a quote shows."
+engagement_note = "confused about what 'explain your evidence' means"
+
+# p04 "Foundational gaps": organization, sentence boundaries and mechanics from grades 3-5 (4.L, 5.L, 5.W.1.B).
+[student.7c2fed71]
+persona = "A ninth grader who has good ideas out loud but struggles to get them onto the page; paragraphs run together and spelling and punctuation slip."
+engagement_note = "discouraged; writing takes them a long time and they worry it is never good enough"
+
+# p05 "Vocabulary": word meaning (4.L.1.B.e) drags down evidence across grades 6-10 RL.
+[student.88f09041]
+persona = "A ninth grader, an English learner who reads carefully but gets stuck on unfamiliar words, so their evidence sometimes misses the point."
+engagement_note = "asks what hard words in the story mean, and whether a dictionary is allowed"
+
+# p06 "Regressing": secure in this module; organization and evidence slip from week 7.
+[student.a380601c]
+persona = "A capable ninth grader doing solid work this unit who is starting to take on a lot outside school (a job and a sport)."
+engagement_note = "brief replies, sometimes mentions being busy"
+
+# p07 "On track": no planted growth areas.
+[student.393ec704]
+persona = "A steady ninth grader who does what is asked well but rarely goes beyond it."
+engagement_note = "polite and short; says thanks and not much else"
+
+# p08 "Strong reader, weak conventions": agreement and sentence boundaries, plus a word-meaning quirk (4.L.1.B.e).
+[student.4226e50c]
+persona = "A ninth grader who reads fast and argues well in class, but writes the way they talk: comma splices and agreement slips."
+engagement_note = "competitive; wants to know if they did better than last time"
+
+# p09 "Fluent writer, shallow analysis": evidence and theme, plus a spelling quirk (3.L.1.B.h).
+[student.81c4dc30]
+persona = "A ninth grader who writes long, confident answers that summarize the story well but stop before explaining why it matters."
+engagement_note = "thinks a longer answer is a better answer"
+
+# p10 "Foundational gaps": organization, sentence boundaries and mechanics (3.W.2.A.g, 4-5.L, 5.W.1.B).
+[student.dea3e007]
+persona = "A ninth grader with an IEP for writing who works hard and uses a graphic organizer but loses structure in longer pieces."
+engagement_note = "asks for a checklist or an example of a good paragraph"
+
+# p11 "Vocabulary": word meaning (4.L.1.A.i) and evidence across grades 6-10 RL.
+[student.4b6afb4f]
+persona = "A ninth grader who reads a lot of graphic novels, guesses at word meanings in denser texts, and picks evidence that doesn't quite fit."
+engagement_note = "honest about not understanding some of the reading"
+
+# p12 "Regressing": secure in this module; organization and evidence slip from week 7.
+[student.94dd923a]
+persona = "A strong ninth grader this unit, organized and thorough, whose family is about to move mid-semester."
+engagement_note = "engaged and thoughtful in replies"
+
+# p13 "On track", with one grade 4 usage quirk (4.L.1.A.f).
+[student.d4bfd3c9]
+persona = "A ninth grader who writes well-organized analysis with one stubborn habit: misusing a few grammar forms the same way each time."
+engagement_note = "curious about the one thing that keeps getting flagged"
+
+# p14 "Strong reader, weak conventions": agreement and sentence boundaries, plus a spelling quirk (5.L.1.B.f).
+[student.808fd497]
+persona = "A ninth grader and avid fantasy reader with vivid ideas who drafts once and never revises; agreement and run-ons pile up."
+engagement_note = "says proofreading is boring"
+
+# p15 "Fluent writer, shallow analysis": evidence and theme, plus a grammar quirk (4.L.1.A.c).
+[student.36f9f80a]
+persona = "A ninth grader who picks good quotes but drops them in without explaining them, and states the topic instead of the theme."
+engagement_note = "thought quoting the text was enough"
+
+# p16 "Foundational gaps": mechanics and organization (3.W.2.A.g, 4-5.L, 5.W.1.B).
+[student.c42bac31]
+persona = "A ninth grader who missed a lot of school in earlier grades; sharp in discussion, but capitals, punctuation and paragraphing are shaky."
+engagement_note = "rarely comments; when they do, it is one line"
+
+# p17 "On track", with one grade 3 spelling quirk (3.L.1.B.g).
+[student.7f108fa5]
+persona = "A ninth grader who writes clear, well-supported analysis and spells a few common words wrong out of habit."
+engagement_note = "jokes about their spelling"
+
+# p18 "Strong reader, weak conventions": agreement and sentence boundaries, plus a spelling quirk (5.L.1.B.i).
+[student.19b1d6b3]
+persona = "A ninth grader who writes on a phone, quick and casual; strong reading, but run-ons, agreement slips and autocorrect spelling."
+engagement_note = "asks if it matters since spellcheck exists"

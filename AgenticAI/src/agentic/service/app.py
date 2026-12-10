@@ -12,6 +12,7 @@ Reviews run after the 202 response (FastAPI background task, worker thread). Not
 or returns request content: errors carry codes and field names only.
 """
 import hmac
+import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -26,7 +27,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from agentic import wiring
+from agentic import tracing, wiring
 from agentic.analytics.base import AnalyticsWriter, ResultsReader
 from agentic.analytics.run import UnknownClassroom, analyze_classroom, analyze_student, everything_reviewed
 from agentic.analytics.status import from_effective
@@ -39,6 +40,7 @@ from agentic.review.graph import Reviewer
 from agentic.review.v2.graph import ReviewerV2
 from agentic.review.v2.options import ReviewOptions
 from agentic.review.v2.run import review_one as run_review_one
+from agentic.service.analyst_routes import register_analyst_routes
 from agentic.service.analysis_scheduler import AFTER_REVIEW, AnalysisScheduler
 from agentic.service.policy import DEFAULT_POLICY, ReviewPolicy, policy_error
 from agentic.service.runs import RunStore, Skip, now
@@ -49,6 +51,8 @@ WriterFactory = Callable[[Settings], ResultsWriter]
 LMSFactory = Callable[[Settings, str], LMSClient]  # (settings, course_id) -> LMSClient
 AnalyticsReaderFactory = Callable[[Settings], ResultsReader]
 AnalyticsWriterFactory = Callable[[Settings], AnalyticsWriter]
+
+log = logging.getLogger(__name__)
 
 
 class ApiError(Exception):
@@ -120,7 +124,10 @@ def create_app(settings: Settings | None = None, reviewer_factory: ReviewerFacto
                analytics_reader_factory: AnalyticsReaderFactory | None = None,
                analytics_writer_factory: AnalyticsWriterFactory | None = None,
                analysis_timer_factory: Callable | None = None,
-               analysis_spawn: Callable[[Callable[[], None]], None] | None = None) -> FastAPI:
+               analysis_spawn: Callable[[Callable[[], None]], None] | None = None,
+               after_analysis: Callable[[Settings, str], object] | None = None,
+               analyst_env: Callable | None = None, analyst_model: Callable | None = None,
+               analyst_checkpointer: Any = None, analyst_clock: Callable | None = None) -> FastAPI:
     s = settings or Settings.load()
     defs = load_defs(s.config_dir)
     fake_store = wiring.build_settings_store(s) if s.fake_llm else None  # lives as long as the app
@@ -135,6 +142,8 @@ def create_app(settings: Settings | None = None, reviewer_factory: ReviewerFacto
     auto_analysis = analytics_reader_factory is not None or (not s.fake_llm and s.persist_results)
     runs = RunStore()
     state = {"policy": DEFAULT_POLICY}
+    # no-op unless LANGFUSE_* set; the Langfuse client flushes in the background and again at process exit
+    tracing.configure(s, session_id=tracing.session_name("agentic", "serve"))
     app = FastAPI(title="SASS Agentic Service", version="0.1.0")
     app.state.runs = runs
     app.state.settings_store = fake_store  # in-memory under FAKE_LLM=1, else None (Postgres per request)
@@ -336,6 +345,14 @@ def create_app(settings: Settings | None = None, reviewer_factory: ReviewerFacto
         """The scheduler's run_fn: its runs get RunStore entries too (listed under run_type trend_analysis)."""
         run = runs.new(trigger, "trend_analysis")
         execute_analysis(run.run_id, classroom_id, None, trigger, None)
+        if runs.get(run.run_id).status == "succeeded" and run_after_analysis is not None:
+            try:
+                run_after_analysis(s, classroom_id)
+            except Exception as err:  # noqa: BLE001 - class name only: a message may echo student text
+                log.warning("after-analysis step failed: %s", type(err).__name__)
+
+    # Summaries follow the analytics Adapter in use: none when a test injects an in-memory one.
+    run_after_analysis = after_analysis or (wiring.after_analysis if analytics_reader_factory is None else None)
 
     scheduler_args = {} if analysis_timer_factory is None else {"timer_factory": analysis_timer_factory}
     if analysis_spawn is not None:
@@ -532,4 +549,6 @@ def create_app(settings: Settings | None = None, reviewer_factory: ReviewerFacto
         tasks.add_task(analyse)
         return TriggerAccepted(run_id=run.run_id, duplicate=False, ignored=False)
 
+    register_analyst_routes(app, s, service_token, env=analyst_env, model=analyst_model,
+                            checkpointer=analyst_checkpointer, clock=analyst_clock)
     return app

@@ -156,7 +156,9 @@ def _coursedir(**update):
 def test_multiple_choice_makes_no_chat_calls_and_gives_verdicts(chat):
     res = review_one(_coursedir(), "classroom_0.90-control", "ela9v2-a03@0.90-control",
                      "b2b2b2b2b2b2b2b2", ReviewOptions())
-    assert chat.calls == [] and res.llm_calls == 0
+    from agentic.summaries.safety import SummaryDraft
+
+    assert [c[0] for c in chat.calls] == [SummaryDraft] and res.llm_calls == 1  # only the assignment summary
     assert res.submission_type == "multiple_choice"
     assert [(v.standard_code, v.verdict) for v in res.verdicts] == [("9-10.RL.1.B", "not_evident")]
     assert [o.level for o in res.observations] == ["item"]  # one pick is an observation, not a finding
@@ -329,9 +331,10 @@ def test_a_reviewer_with_its_own_model_uses_its_chat():
 def test_models_name_the_chat_each_reviewer_root_cause_and_verify_used(tmp_path, chat):
     res = _review_jsonl(_jsonl(tmp_path))
     bands = {"3-5-language", "3-5-writing", "3-5-reading", "6+-writing", "6+-reading"}
-    assert res.models == {**{b: "fake-chat" for b in bands}, "root_cause": "fake-chat", "verify": "fake-jev"}
+    assert res.models == {**{b: "fake-chat" for b in bands}, "root_cause": "fake-chat", "verify": "fake-jev",
+                          "summary": "fake-chat"}
     off = _review_jsonl(_jsonl(tmp_path), root_cause=False, verify=False)
-    assert set(off.models) == bands
+    assert set(off.models) == bands | {"summary"}
     assert _review_jsonl(_jsonl(tmp_path), pipeline="mvp").models == {}  # the MVP leaves it empty
 
 
@@ -412,3 +415,57 @@ def test_options_reasoning_reaches_the_effective_profile_and_tuning_hash(tmp_pat
     low = _review_jsonl(s, reasoning={"3-5-writing": "low"})
     assert low.tuning_hash != base.tuning_hash
     assert _review_jsonl(s, reasoning={"3-5-writing": "default"}).tuning_hash == base.tuning_hash
+
+
+def test_essay_review_ends_with_an_assignment_summary(tmp_path, chat):
+    from agentic.summaries.safety import SummaryDraft
+
+    res = _review_jsonl(_jsonl(tmp_path))
+    assert res.assignment_summary is not None and res.assignment_summary.claims
+    assert res.prompt_versions["summary"] == "summary_assignment.v1"
+    assert chat.calls[-1][0] is SummaryDraft and "summary" in res.usage
+    assert "<student_submission>" in chat.calls[-1][2]
+
+
+def test_a_failed_summary_call_keeps_the_review(tmp_path, chat):
+    # The summary is optional: its failure must not throw away the review's findings and verdicts.
+    from agentic.summaries.safety import SummaryDraft
+
+    def boom(_system, _user):
+        raise RuntimeError("summary model down")
+
+    chat._handlers[SummaryDraft] = boom
+    res = _review_jsonl(_jsonl(tmp_path))
+    assert res.assignment_summary is None and res.verdicts
+    assert "summary" not in res.prompt_versions
+
+
+def test_a_summary_with_no_usable_claim_is_dropped(tmp_path, chat):
+    # Every claim cites a standard this review never judged: the filter leaves nothing, so no summary is saved.
+    from agentic.summaries.safety import Claim, SummaryDraft
+
+    chat._handlers[SummaryDraft] = lambda _s, _u: SummaryDraft(claims=[Claim(text="x", citations=["12.W.9.Z"])])
+    res = _review_jsonl(_jsonl(tmp_path))
+    assert res.assignment_summary is None and res.verdicts
+    assert "summary" not in res.prompt_versions
+
+
+def test_assignment_summary_is_off_by_setting(tmp_path, chat):
+    from agentic.summaries.safety import SummaryDraft
+
+    s = _jsonl(tmp_path)
+    store = InMemorySettingsStore(load_defs(s.config_dir))
+    store.append("assignment_summary_enabled", False, "admin")
+    res = review_one(s, "classroom_1.01", "asg-classroom_1.01-essay1", USER, ReviewOptions(), store=store)
+    assert res.assignment_summary is None and SummaryDraft not in [c[0] for c in chat.calls]
+    assert "summary" not in res.prompt_versions
+
+
+def test_multiple_choice_review_gets_a_summary_without_submission_text(chat):
+    res = review_one(_coursedir(), "classroom_0.90-control", "ela9v2-a03@0.90-control",
+                     "b2b2b2b2b2b2b2b2", ReviewOptions())
+    from agentic.summaries.safety import SummaryDraft
+
+    # The summary is asked for; this fake review lists nothing to cite, so no (empty) summary is kept.
+    assert chat.calls[-1][0] is SummaryDraft and res.assignment_summary is None
+    assert "<student_submission>" not in chat.calls[-1][2]

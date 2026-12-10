@@ -7,6 +7,7 @@ fetch -> route -> mc -> END
 The supervised profile adds a planner inside `plan` and the critic and arbiter steps (each a no-op when off):
 docs/superpowers/specs/2026-11-17-review-supervisor-design.md.
 """
+import logging
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -14,6 +15,7 @@ from dataclasses import replace
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 
+from agentic import tracing
 from agentic.decisions.base import DecisionModel
 from agentic.llm.base import ChatModel, chat_key, model_label
 from agentic.lms.base import LMSClient
@@ -33,7 +35,10 @@ from agentic.review.v2.supervisor import Arbiter, Critic, Planner, StepResult
 from agentic.review.v2.state import ReviewStateV2
 from agentic.review.verify import verify
 from agentic.settings.base import settings_hash
+from agentic.summaries.assignment import SUMMARY_PROMPT, summarize_assignment
 from agentic.tuning import Profile, plan_reviewers
+
+log = logging.getLogger(__name__)
 
 ROOT_CAUSE = "root_cause"
 VERIFY = "verify"
@@ -174,7 +179,8 @@ def build_v2_graph(lms: LMSClient, standards: StandardsSource, chat: ChatModel,
     def band(state):
         start = time.perf_counter()
         b = state["band"]
-        res = b.review(state["segments"], state["segment_level"], state["assignment"], strengths)
+        with tracing.span(f"band:{b.spec.id}"):
+            res = b.review(state["segments"], state["segment_level"], state["assignment"], strengths)
         seconds = time.perf_counter() - start
         return {"band_results": [(res, seconds)], "timings": {f"band:{b.spec.id}": seconds}}
 
@@ -305,22 +311,46 @@ def build_v2_graph(lms: LMSClient, standards: StandardsSource, chat: ChatModel,
         return {"findings": findings, "met_standards": met, "verdicts": verdicts, "verification": verification,
                 "models": models}
 
+    def summarize(state):
+        """The teacher's AI summary of this submission, from the review's findings and verdicts. The submission
+        text goes to the model in memory only (none for multiple choice)."""
+        if not options.settings.get("assignment_summary_enabled") or SUMMARY_PROMPT not in templates:
+            return {}
+        sub = state["submission"]
+        segments = state.get("segments") or [sub.body]
+        text = None if state["submission_type"] == "multiple_choice" else "\n\n".join(segments)
+        summary_chat = step_chat("default")
+        try:
+            draft, usage = summarize_assignment(summary_chat, templates[SUMMARY_PROMPT], state["submission_type"],
+                                                state.get("findings", []), state.get("verdicts", []), text)
+        except Exception as exc:  # noqa: BLE001 - optional step; the class only (a message may quote student text)
+            log.warning("assignment summary failed (%s); the review is kept without one", type(exc).__name__)
+            return {}
+        spent = {"usage": {**state.get("usage", {}), "summary": usage}, "llm_calls": state.get("llm_calls", 0) + 1,
+                 "models": {**state.get("models", {}), **_model_of(summary_chat, "summary")}}
+        if not draft.claims:  # every claim was dropped: an empty summary would reach the teacher and the student
+            log.warning("assignment summary had no usable claim; the review is kept without one")
+            return spent
+        return {"assignment_summary": draft, **spent,
+                "prompt_versions": {**state.get("prompt_versions", {}), "summary": SUMMARY_PROMPT}}
+
     g = StateGraph(ReviewStateV2)
     for name, fn in [("fetch", fetch), ("mc", mc), ("segment", segment_node), ("plan", plan),
                      ("merge", merge), ("critic", critic), ("arbiter", arbiter), ("root_cause", root_cause), ("aggregate", aggregate_node),
-                     ("verify", verify_node)]:
+                     ("verify", verify_node), ("summarize", summarize)]:
         g.add_node(name, _timed(name, fn))
     g.add_node("band", band)  # times itself, per reviewer
     g.add_edge(START, "fetch")
     g.add_conditional_edges("fetch", route, ["mc", "segment"])
-    g.add_edge("mc", END)
+    g.add_edge("mc", "summarize")
     g.add_edge("segment", "plan")
     g.add_conditional_edges("plan", fan_out, ["band", "merge"])
     g.add_edge("band", "merge")
     for a, b in [("merge", "critic"), ("critic", "arbiter"), ("arbiter", "root_cause"),
                  ("root_cause", "aggregate"), ("aggregate", "verify")]:
         g.add_edge(a, b)
-    g.add_edge("verify", END)
+    g.add_edge("verify", "summarize")
+    g.add_edge("summarize", END)
     return g.compile()
 
 
@@ -352,15 +382,19 @@ class ReviewerV2:
     def stream(self, ref: SubmissionRef) -> Iterator[tuple[str, float]]:
         self.last_result = None
         final: dict = {}
-        for mode, chunk in self._graph.stream(
-            {"submission_ref": ref, "dropped": [], "timings": {}, "band_results": []},
-            stream_mode=["updates", "values"],
-        ):
-            if mode == "values":
-                final = chunk
-            else:
-                for node, update in chunk.items():
-                    yield node, sum((update or {}).get("timings", {}).values())
+        meta = {**tracing.trace_metadata(ref), "pipeline": "v2", "profile": self.options.profile,
+                "settings_hash": self.settings_hash, "tuning_hash": self.tuning_hash}
+        with tracing.review_trace("review", meta) as finish:
+            for mode, chunk in self._graph.stream(
+                {"submission_ref": ref, "dropped": [], "timings": {}, "band_results": []},
+                stream_mode=["updates", "values"],
+            ):
+                if mode == "values":
+                    final = chunk
+                else:
+                    for node, update in chunk.items():
+                        yield node, sum((update or {}).get("timings", {}).values())
+            finish({"prompt_versions": final.get("prompt_versions"), "llm_calls": final.get("llm_calls")})
         st = final
         self.last_result = ReviewResult(
             submission_ref=st["submission_ref"], course_grade=st["course_grade"], strategy="full",
@@ -371,6 +405,7 @@ class ReviewerV2:
             submission_type=st["submission_type"], verdicts=st["verdicts"], links=st["links"],
             usage=st["usage"], models=st.get("models", {}), prompt_versions=st["prompt_versions"],
             settings_hash=self.settings_hash, tuning_hash=self.tuning_hash,
+            assignment_summary=st.get("assignment_summary"),
         )
 
     def run(self, ref: SubmissionRef) -> ReviewResult:

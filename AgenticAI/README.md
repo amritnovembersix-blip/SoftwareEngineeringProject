@@ -309,21 +309,86 @@ in `.env` or `--strands` (e.g. `--strands RL,RI`); writing (W) is always include
 assignment, not the answers, so the reviewer may read it; it never sees labels. Strand filtering is a
 Decorator (`standards/strand_filter.py`) around the standards source.
 
-### Course folders (`LMS_SOURCE=coursedir`)
-`LMS_SOURCE` picks the LMS Adapter: `jsonl` (default, `JsonlLMSClient`, the classroom files above) or `coursedir`
-(`CourseDirLMSClient`, v2 course folders under `DATA_DIR/courses/<version>/`; the course id is `classroom_<version>`
-and LMS assignment ids are `<file id>@<version>`). Course folders have no `classroom_<v>.assignment.json`, so
+### Course folders (`LMS_SOURCE`)
+`LMS_SOURCE` picks the LMS Adapter: `auto` (default), `jsonl` (`JsonlLMSClient`, the classroom files above) or
+`coursedir` (`CourseDirLMSClient`, v2 course folders under `DATA_DIR/courses/<version>/`; the course id is
+`classroom_<version>` and LMS assignment ids are `<file id>@<version>`). `auto` picks per class: a class with a course
+folder (`DATA_DIR/courses/<version>/course.json`) uses it, any other class the classroom files, and the service lists
+both kinds, so one service reviews `classroom_1.01` and the 2.00 twins. Set `jsonl` or `coursedir` to force one. Course folders have no `classroom_<v>.assignment.json`, so
 their reviews use strand W only unless `REVIEW_STRANDS` or `--strands` says otherwise. Under `REVIEW_PIPELINE=mvp`
 multiple-choice assignments are not reviewed: the service skips their submissions with reason `unsupported_type`,
 in sweeps and for the grading webhook. v2 (the default) reviews them by looking up the answers.
 
-For v2 course folders: `LMS_SOURCE=coursedir DATA_DIR=../agentic_lab/data/synthetic` (DATA_DIR resolves against
-`agentic/`). `seed-demo --classroom 2.00-control` seeds both twins (it prints 2 classrooms) from the course folder's
+For v2 course folders: `DATA_DIR=../agentic_lab/data/synthetic` (DATA_DIR resolves against `agentic/`; the default
+`LMS_SOURCE=auto` finds the course folders, and `LMS_SOURCE=coursedir` still works). `seed-demo --classroom 2.00-control` seeds both twins (it prints 2 classrooms) from the course folder's
 roster and assignments; it never invents submissions for students who were not assigned a piece of work.
 `review <student>` reads the classroom JSONL files only; it does not work on course folders (use a sweep or the
 webhook). Until the agentic spec lands, v2 reviews use strand W only (the default `standards_at_grade` over the
 current MVP standards file); do not switch `STANDARDS_FILE` to the v2 reviewable xlsx yet, because loading it
 replaces the `standard` table that existing findings reference.
+
+## AI summaries and the class analyst
+
+Spec: `docs/superpowers/specs/2026-12-03-ai-summaries-and-class-analyst-design.md`.
+
+- **Assignment summaries.** A v2 review writes two short summaries per submission: one for the teacher and one
+  for the student and parent. Short quotes of the student's work are allowed as evidence.
+- **Student overviews.** After `analyze`, each student gets an AI overview built from their latest summaries
+  (`overview_last_n_summaries` in `config/summaries.toml`). `write-overviews` backfills them.
+- **Class reports.** `analyze` also opens a class report for the latest reviewed assignment. The **class analyst**
+  is a deepagents agent with one conversation per report (and a class conversation when no report is open); it reads
+  earlier reports through its tools. It walks the teacher through the report's steps, answers questions at any time,
+  and records the teacher's feedback and plans as report notes. Student overviews track the student's work only, never
+  those notes. It also has a
+  `student-reader` subagent that writes short per-student briefs.
+  - Saving a comment, saving overviews and closing the report each wait for the teacher's approval (a LangGraph
+    interrupt).
+  - At close-out, the analyst sends every draft with its full text in one `save_overviews` approval. Only
+    overviews the teacher approves there are saved as `teacher_reviewed`; a leftover draft is saved as
+    `not_reviewed`. Closing releases the student summaries.
+  - The current report follows the class's latest assignment by due date, so a late submission on an earlier
+    assignment doesn't replace it.
+  - `get_submission_excerpt` returns at most `excerpt_max_words` (60) words. Tool results stay in the
+    checkpointed conversation, so only short quotes are kept.
+  - A report left open for `report_stale_days` closes as incomplete, and its drafts are saved as `not_reviewed`.
+  - A student who comments on a released summary gets a fixed "thank you". The comment becomes context for the
+    next report.
+
+### Report steps (`config/analyst.toml`)
+
+Steps run in file order:
+
+- **Turn a step off:** set `enabled = false`.
+- **Add a step (no code):** add a `[[step]]` with a prompt file under `prompts/analyst/`, using an existing
+  `when` and `done_when`:
+  - `when`: `always`, `has_flagged_students`, `has_student_comments` or `has_open_questions`.
+  - `done_when`: `teacher_responded`, `all_students_covered` (with `student_list = flagged | commenters`),
+    `all_questions_resolved` or `teacher_confirms`.
+- **New conditions or completion rules** need code in `analyst/engine.py`.
+
+`close_out` is required, can't be disabled, and must be last. A report keeps the steps it opened with.
+
+On every model call, the remaining steps and the current step's prompt are appended to the system prompt. With
+Claude, this means earlier signed thinking blocks no longer match the prompt. The Anthropic Adapter therefore sets
+`thinking.block_binding.prefix_mismatch_behavior = "drop_block"` (beta `thinking-binding-controls-2026-08-01`).
+The API drops those blocks instead of rejecting the request.
+
+### Endpoints, model, memory, tracing
+
+- **Endpoints** (`contracts/agentic-api.yaml`):
+  - `POST /classrooms/{id}/analyst/messages`: one teacher turn, streamed as server-sent events (`text`, `tool`,
+    `confirm`, `step`, `error`, `done`).
+  - `POST .../confirmations/{id}`: `approve`, `reject` or `edit` a pending write.
+  - `GET .../thread`: the messages, the open report and any pending confirmation.
+  - `POST .../reports`: open a report by hand.
+  - Only the class's teacher may call them (403 otherwise). One turn runs at a time per conversation (409 if busy).
+- **Model:** `ANALYST_MODEL`, using the same `LLM_PROVIDER` and key. Blank means `LLM_MODEL`. The analyst needs
+  tool calling: Gemini or Anthropic.
+- **Memory:** the conversation is checkpointed in Postgres (LangGraph `PostgresSaver`, which creates its tables on
+  first use), under thread id `<teacher>:<classroom>`. It survives restarts.
+- **Tracing:** with Langfuse on, each turn is filed under the conversation's session id. Its metadata carries the
+  classroom, assignment, report, step and config hash.
+- **Terminal:** `python -m agentic analyst --classroom 2.00-control` gives the same chat without the service.
 
 ## HTTP service
 
@@ -361,6 +426,32 @@ The Streamlit demo is in the lab (`agentic_lab/README.md`). With no API keys, th
 FAKE_LLM=1 DATA_DIR=../agentic_lab/data/synthetic agentic/.venv/Scripts/python -m agentic review <student>
 ```
 
+## Tracing (Langfuse)
+
+Optional, for debugging and tuning the reviewers. Each review becomes one Langfuse trace:
+
+```
+review                      metadata: course, assignment, student, submission, attempt, pipeline, profile,
+├─ fetch, segment, plan …             settings_hash, tuning_hash, prompt_versions, llm_calls
+├─ band:3-5-writing         one span per graph node; one band:<reviewer id> span per v2 reviewer
+│  └─ PerStandardOut        one generation per model call: full system + user prompt, structured output,
+└─ critic, arbiter …        model label, tokens (input/output, thinking), latency; level ERROR on a failed call
+```
+
+1. `pip install -e "agentic[trace]"` (the `langfuse` SDK, v3).
+2. In the Langfuse UI (self-hosted at `http://localhost:3000`), create a project and API keys, then set
+   `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` and `LANGFUSE_HOST=http://localhost:3000` in `.env`.
+3. Run any review, `evaluate` or `simulate` command, or the service. Each command run is one Langfuse
+   session (`agentic_lab-evaluate-<timestamp>`), so the K runs of `evaluate --repeat K` group together.
+
+Tracing is off unless all three keys are set; `LANGFUSE_ENABLED=0` turns it off. It never changes a review:
+if Langfuse is down or the SDK is missing, it logs one warning and stays off. Embedding and Jev calls are
+not traced. All of it lives in `src/agentic/tracing.py`, the only module allowed to import `langfuse`.
+Langfuse's own Docker stack uses port 6379 for its Redis, so SASS's `redis` container can clash with it.
+
+**Traces hold full prompts, including essay text.** Synthetic data only; never enable it against real
+student data.
+
 ## Tests
 
 ```bash
@@ -378,3 +469,6 @@ Live tests skip when their key or model is empty (Gemini needs `LLM_API_KEY`+`LL
 Synthetic data only. SASS never stores essay text. Nothing is persisted but IDs, observations
 (paragraph, standard, reason of at most the profile's `reason_words`, never more than 20), findings and teacher responses. Note that with the
 free-tier Gemini, Claude and TypeSafe Jev, essay text is sent to the chosen providers during a review.
+Langfuse tracing (above) is the one exception to "no essay text stored": a dev tool for synthetic data only.
+AI summaries, overviews and analyst drafts may quote a few words of student work (decided 2026-12-01). The
+analyst's checkpointed conversation can hold excerpts it read with `get_submission_excerpt`.

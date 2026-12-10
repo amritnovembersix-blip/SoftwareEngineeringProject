@@ -501,3 +501,69 @@ def test_v2_sentence_level_observations_are_saved(seeded):
     rows = conn.execute("SELECT o.chunk_index, o.level FROM observation o JOIN submission s "
                         "ON s.id = o.submission_id WHERE s.lms_submission_id = 'sub-1'").fetchall()
     assert rows == [(3, "sentence")]
+
+
+def _with_summary(r):
+    from agentic.summaries.safety import Claim, SummaryDraft
+
+    draft = SummaryDraft(claims=[Claim(text="Thesis needs support.", citations=["t.1"])],
+                         injection_suspected=True, injection_segment=2)
+    return r.model_copy(update={"assignment_summary": draft,
+                                "prompt_versions": {**r.prompt_versions, "summary": "summary_assignment.v1"},
+                                "models": {**r.models, "summary": "gemini-x"}})
+
+
+def test_save_v2_saves_the_teacher_summary(seeded3):
+    conn = seeded3
+    PostgresResultsWriter(conn).save(_with_summary(_v2_result()))
+    rows = conn.execute(
+        "SELECT a.audience, a.body, a.citations, a.injection_suspected, a.injection_segment, a.prompt_version, "
+        "a.model, a.assignment_id = s.assignment_id, a.student_id = s.student_id, a.classroom_id = asg.classroom_id "
+        "FROM assignment_summary a JOIN submission s ON s.id = a.submission_id "
+        "JOIN assignment asg ON asg.id = s.assignment_id WHERE s.lms_submission_id = 'sub-1'").fetchall()
+    assert rows == [("teacher", "Thesis needs support.", ["t.1"], True, 2, "summary_assignment.v1", "gemini-x",
+                     True, True, True)]
+
+
+def test_save_v2_without_summary_writes_no_summary_row(seeded3):
+    conn = seeded3
+    PostgresResultsWriter(conn).save(_v2_result())
+    assert _n(conn, "assignment_summary", "submission_id IN (SELECT id FROM submission "
+                                          "WHERE lms_submission_id = 'sub-1')") == 0
+
+
+def test_reset_removes_summaries_and_comments(seeded3):
+    from agentic.results.reset import reset_reviews
+
+    conn = seeded3
+    PostgresResultsWriter(conn).save(_with_summary(_v2_result()))
+    sid = conn.execute("SELECT a.id FROM assignment_summary a JOIN submission s ON s.id = a.submission_id "
+                       "WHERE s.lms_submission_id = 'sub-1'").fetchone()[0]
+    conn.execute("INSERT INTO summary_comment (target_type, target_id, author_role, author_id, body) "
+                 "VALUES ('assignment_summary', %s, 'teacher', 't', 'plan')", (sid,))
+    counts = reset_reviews(conn, "classroom_1.01")
+    assert counts["assignment_summary"] >= 1 and counts["summary_comment"] >= 1
+    assert conn.execute("SELECT count(*) FROM assignment_summary WHERE id = %s", (sid,)).fetchone()[0] == 0
+
+
+def test_reset_forgets_the_analyst_conversation_of_that_class_only(seeded3):
+    # The analyst's saved conversation names the reports reset deletes; kept, it talks about reports that are gone.
+    from agentic.results.reset import reset_reviews
+
+    conn = seeded3
+    if conn.execute("SELECT to_regclass('checkpoints')").fetchone()[0] is None:
+        # A fresh database (CI) has no checkpoint tables until the analyst first runs: make them the way the
+        # service does, on their own connection (the rows below stay in this test's rolled-back transaction).
+        from agentic import wiring
+        from agentic.config import Settings
+
+        wiring.build_analyst_checkpointer(Settings.load()).conn.close()
+    cid = conn.execute("SELECT id FROM classroom WHERE lms_course_id = 'classroom_1.01'").fetchone()[0]
+    threads = (f"t:{cid}", f"t:{cid}:report:r1", "t:some_other_class", "t:some_other_class:report:r2")
+    for thread in threads:
+        conn.execute("INSERT INTO checkpoints (thread_id, checkpoint_ns, checkpoint_id, checkpoint, metadata) "
+                     "VALUES (%s, '', 'c1', '{}', '{}')", (thread,))
+    counts = reset_reviews(conn, "classroom_1.01")
+    left = {r[0] for r in conn.execute("SELECT thread_id FROM checkpoints WHERE thread_id = ANY(%s)",
+                                       (list(threads),))}
+    assert left == {"t:some_other_class", "t:some_other_class:report:r2"} and counts["checkpoints"] >= 2
