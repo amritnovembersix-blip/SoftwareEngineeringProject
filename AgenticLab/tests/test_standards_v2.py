@@ -10,7 +10,7 @@ from agentic_lab.standards_v2 import (
     REVIEWABILITY_CSV, SOURCE_XLSX, apply_worksheet, build_reviewable_xlsx, draft_reviewability, read_reviewability,
     reviewable_codes, write_reviewability)
 
-WS = Path(__file__).resolve().parents[2] / "docs/reviews/2026-11-25-standards-by-assignment-type-reviewed.csv"
+WS = Path(__file__).resolve().parents[1] / "docs/reviews/2026-11-25-standards-by-assignment-type-reviewed.csv"
 
 SOURCE = SOURCE_XLSX
 KEPT = {"R", "RL", "RI", "W", "L"}

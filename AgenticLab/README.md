@@ -50,7 +50,7 @@ and `REPORTS_DIR` to `agentic_lab/local/reports` unless those are set.
 | Command | Purpose | Example |
 |---|---|---|
 | `build-standards` | Draft `reviewability-v2.csv` from the corpus (`--overwrite` discards hand edits) and build the reviewable xlsx | `build-standards` |
-| `build-visibility` | Apply a reviewed worksheet to `reviewability-v2.csv` (drops, `plant`, the four type columns, rule tags), rebuild the reviewable xlsx, and list reviewable codes no type can show | `build-visibility --worksheet docs/reviews/2026-11-25-standards-by-assignment-type-reviewed.csv` |
+| `build-visibility` | Apply a reviewed worksheet to `reviewability-v2.csv` (drops, `plant`, the four type columns, rule tags), rebuild the reviewable xlsx, and list reviewable codes no type can show | `build-visibility --worksheet AgenticLab/docs/reviews/2026-11-25-standards-by-assignment-type-reviewed.csv` |
 | `build-course` | Write both twin course folders and answer keys from a plan (no model calls) | `build-course --plan agentic_lab/data/synthetic/plans/ela9-v2.json` |
 | `generate-course` | Generate submissions, `answer_key/expected/` and `fidelity.jsonl` with the synth model | `generate-course --arm both --through-week 3 --students 6` |
 | `audit-fidelity` | Re-run the fidelity checker with a different model (`AUDIT_LLM_MODEL`) on a stratified sample of both arms and report agreement; never changes the data | `audit-fidelity --sample 40 --seed 7` |
