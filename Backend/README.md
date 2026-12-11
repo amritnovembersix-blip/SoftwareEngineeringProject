@@ -77,16 +77,12 @@ psql -h localhost -U sass -d sass -v ON_ERROR_STOP=1 -f Backend/migrations/002_b
 
 ```bash
 pip install -e "AgenticAI[dev]" -e "AgenticLab[dev]" -e "Backend[dev]"
-# seed-demo reads the lab's synthetic classes; DATA_DIR is relative to AgenticAI/
-# (PowerShell: $env:DATA_DIR="../AgenticLab/data/synthetic"; python -m agentic seed-demo --classroom 1.01)
-DATA_DIR=../AgenticLab/data/synthetic python -m agentic seed-demo --classroom 1.01   # MVP class: 20 students, not reviewed yet
 python -m agentic_lab fill-demo                # English 9 Period 1 and 2: 18 students each,
                                                # 11 weeks of reviews and Justin's analysis
 python -m agentic load-standards --reference   # full state standards for the Standards page (no API key)
 ```
 
-`fill-demo` replaced `Backend/scripts/fill_demo_data.sh`, which was removed. To put the MVP class
-back to "not reviewed" after a demo: `cd AgenticAI && python -m agentic reset-reviews --classroom 1.01`.
+`fill-demo` replaced `Backend/scripts/fill_demo_data.sh`, which was removed.
 
 **3. Settings and accounts:**
 
