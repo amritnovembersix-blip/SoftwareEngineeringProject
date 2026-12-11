@@ -45,5 +45,3 @@ To point at a different backend, copy `.env.example` to `.env` and change `VITE_
    results** shows the students it just reviewed, each marked **New**; **Show everyone** shows the class
 4. Open a student to see the findings and answer them (agree / disagree / dismiss)
 5. Log in as the principal: School overview and Review quality
-6. Classroom 1.01 is the MVP class with nothing reviewed (20 essays; `LMS_SOURCE=jsonl`). Reset it
-   for the next run: `cd AgenticAI && python -m agentic reset-reviews --classroom 1.01`

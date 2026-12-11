@@ -72,3 +72,8 @@ The dump is `pg_dump --data-only --disable-triggers --no-owner --no-privileges`,
 empty V1-V12 database with the steps above, in PowerShell: row counts for verdicts, findings, observations,
 submissions, summaries, overviews, concept statuses, class reports, reteach groups, peer pairs and standards matched
 the source, and Backend `002` applied cleanly afterward.
+
+The first version of this dump also held the old MVP class `classroom_1.01` (its classroom, one assignment, 20
+students and their enrollments, none reviewed), which made a third class appear for the teacher. Those 42 rows were
+removed on 2026-12-10; the load was retested on an empty V1-V12 database (2 classrooms, 36 students, and the summary,
+overview, verdict and finding counts above unchanged).
